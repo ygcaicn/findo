@@ -1,0 +1,4 @@
+/fileclean
+/fileclean-*
+*.test
+coverage.out
