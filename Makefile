@@ -1,14 +1,25 @@
-.PHONY: build test install clean
+.PHONY: build test vet check fmt fmt-check install clean
 
 build:
-	CGO_ENABLED=1 go build -trimpath -o fileclean .
+	mkdir -p bin
+	CGO_ENABLED=1 go build -trimpath -o bin/fileclean ./cmd/fileclean
 
 test:
-	go test -race ./...
-	go vet ./...
+	CGO_ENABLED=1 go test -race ./...
+
+vet:
+	CGO_ENABLED=1 go vet ./...
+
+check: fmt-check test vet
+
+fmt:
+	gofmt -w cmd internal
+
+fmt-check:
+	@test -z "$$(gofmt -l cmd internal)" || (gofmt -l cmd internal; exit 1)
 
 install:
-	CGO_ENABLED=1 go install .
+	CGO_ENABLED=1 go install ./cmd/fileclean
 
 clean:
-	rm -f fileclean
+	rm -rf bin

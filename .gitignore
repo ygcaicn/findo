@@ -1,4 +1,5 @@
-/fileclean
-/fileclean-*
+/bin/
+/dist/
+.DS_Store
 *.test
 coverage.out
