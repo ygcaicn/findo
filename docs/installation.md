@@ -23,7 +23,7 @@ brew uninstall ygcaicn/findo/findo
 brew untap ygcaicn/findo
 ```
 
-formula 下载对应架构的固定版本二进制并检查 SHA-256，不会在用户机器上编译。预发布版本不会更新 tap。
+Homebrew 优先下载对应架构的固定版本 bottle 并检查 SHA-256，不在用户机器上编译。标准 bottle 在 macOS 15 上生成；未覆盖的旧系统会走 formula 安装流程，Homebrew 可能检查开发工具链。希望直接安装原生包时可使用下面的 curl 方式。预发布版本不会更新 tap。
 
 ## curl / GitHub
 

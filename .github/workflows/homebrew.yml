@@ -1,0 +1,131 @@
+name: Homebrew bottles
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable release tag
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: homebrew-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  bottle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: amd64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ASK: '1'
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate the stable release
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = false
+          test "$(gh release view "$RELEASE_TAG" --json isPrerelease --jq .isPrerelease)" = false
+      - name: Install the release into a Homebrew keg
+        run: |
+          gh release download "$RELEASE_TAG" --pattern findo.rb --dir "$RUNNER_TEMP/base-formula"
+          brew tap "${GH_REPO}" "https://github.com/${GH_REPO}"
+          mkdir -p "$(brew --repo "$GH_REPO")/Formula"
+          cp "$RUNNER_TEMP/base-formula/findo.rb" "$(brew --repo "$GH_REPO")/Formula/findo.rb"
+          brew install --build-bottle "$GH_REPO/findo"
+          brew test "$GH_REPO/findo"
+      - name: Check the installed release in a terminal
+        env:
+          FINDO_SMOKE_BINARY: /opt/homebrew/bin/findo
+        run: |
+          export FINDO_SMOKE_BINARY="$(brew --prefix findo)/bin/findo"
+          python3 scripts/terminal-smoke.py
+      - name: Generate a standard Homebrew bottle
+        run: |
+          mkdir -p bottles
+          cd bottles
+          brew bottle --no-rebuild --json --root-url "https://github.com/$GH_REPO/releases/download/$RELEASE_TAG" "$GH_REPO/findo"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-${{ matrix.arch }}
+          path: bottles/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: bottle
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: homebrew-*
+          merge-multiple: true
+          path: bottles
+      - name: Merge and verify the bottle metadata
+        run: |
+          gh release download "$RELEASE_TAG" --pattern findo.rb --dir "$RUNNER_TEMP/base-formula"
+          brew tap "$GH_REPO" "https://github.com/$GH_REPO"
+          mkdir -p "$(brew --repo "$GH_REPO")/Formula"
+          cp "$RUNNER_TEMP/base-formula/findo.rb" "$(brew --repo "$GH_REPO")/Formula/findo.rb"
+          brew bottle --merge --write --no-commit bottles/*.bottle.json
+          python3 scripts/prepare_bottles.py --directory bottles --output dist/bottles --repository "$GH_REPO" --tag "$RELEASE_TAG"
+          cp "$(brew --repo "$GH_REPO")/Formula/findo.rb" dist/bottles/findo.bottle.rb
+          ruby -c dist/bottles/findo.bottle.rb
+      - name: Upload immutable bottle assets
+        run: |
+          mkdir -p "$RUNNER_TEMP/existing-assets"
+          for asset in dist/bottles/*; do
+            name=$(basename "$asset")
+            if gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | grep -Fx -- "$name"; then
+              gh release download "$RELEASE_TAG" --pattern "$name" --dir "$RUNNER_TEMP/existing-assets"
+              cmp "$asset" "$RUNNER_TEMP/existing-assets/$name"
+            else
+              gh release upload "$RELEASE_TAG" "$asset"
+            fi
+          done
+      - name: Update the same-repository Homebrew tap
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          test "$latest" = "$RELEASE_TAG"
+          mkdir -p Formula
+          cp dist/bottles/findo.bottle.rb Formula/findo.rb
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Formula/findo.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(brew): publish bottles for $RELEASE_TAG"
+            git push origin "HEAD:$DEFAULT_BRANCH"
+          fi

@@ -35,7 +35,8 @@ findo ~/Downloads -q 'rule:photo or rule:doc' -c ~/Desktop/collection
 - `findo_darwin_amd64.tar.gz`: Intel
 - `SHA256SUMS`: SHA-256 checksums for archives and installer
 - `install.sh`: installer for this release
-- `findo.rb`: Homebrew formula with pinned archive URLs and checksums
+- `findo.rb`: base Homebrew formula with pinned archive URLs and checksums
+- `*.bottle.tar.gz` and `findo.bottle.rb`: standard Homebrew bottles and merged formula, added after the Homebrew packaging workflow completes
 - GitHub's source archives: source installation
 
 The binaries use an ad-hoc signature and are not Apple Developer ID signed or notarized. macOS download handling may require approval; see the [installation notes](https://github.com/ygcaicn/findo/blob/main/docs/installation.md).
