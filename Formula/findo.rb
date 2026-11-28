@@ -2,36 +2,34 @@
 class Findo < Formula
   desc "Find, preview, select, clean up, and collect files on macOS"
   homepage "https://github.com/ygcaicn/findo"
-  version "0.9.0"
+  version "0.10.0"
   license "MIT"
 
   bottle do
-    root_url "https://github.com/ygcaicn/findo/releases/download/v0.9.0"
-    sha256 cellar: :any_skip_relocation, arm64_sequoia: "7c51be2e897d6925cbfe2918c7036d2ae5f80953eb734b9d6a3c91d3606f82bf"
-    sha256 cellar: :any_skip_relocation, sequoia:       "4f42dc6aeea2ae3953269afc30b3774143ab133224451f7ea28f80b2486191fa"
+    root_url "https://github.com/ygcaicn/findo/releases/download/v0.10.0"
+    sha256 cellar: :any_skip_relocation, arm64_sequoia: "45554dc5f338bd428b34ed6537b48373db45e5320f7df8ba10ac5072b4db3c6c"
+    sha256 cellar: :any_skip_relocation, sequoia:       "f8e3cd2f0d9a6cbadbe801beb63c73576f6dd720b195175e4aab28f3fec8137a"
   end
 
   depends_on :macos => :sonoma
 
   on_macos do
     on_arm do
-      url "https://github.com/ygcaicn/findo/releases/download/v0.9.0/findo_darwin_arm64.tar.gz"
-      sha256 "c6eaca2ab2a5a320ba7cd1c37798d7bf9748bc88c84d2503f64978a7df6da7bb"
+      url "https://github.com/ygcaicn/findo/releases/download/v0.10.0/findo_darwin_arm64.tar.gz"
+      sha256 "3d611ffabc38db4d73566c8d1d5796c6e252c5bc963dd367105ed45270e46c5d"
     end
     on_intel do
-      url "https://github.com/ygcaicn/findo/releases/download/v0.9.0/findo_darwin_amd64.tar.gz"
-      sha256 "8b26a3ffdc5254a6fd9ac90f86e3997f4a1b8a3629b89acb7390e87376b41dce"
+      url "https://github.com/ygcaicn/findo/releases/download/v0.10.0/findo_darwin_amd64.tar.gz"
+      sha256 "e90202cb3baf54e539c2094d0a6b8e3a63dd6c7f527ebd2566148b257157656e"
     end
   end
 
   def install
     bin.install "findo"
-    pkgshare.install "official.yaml" if File.exist?("official.yaml")
+    pkgshare.install "official.yaml"
   end
 
   def post_install
-    return unless (pkgshare/"official.yaml").file?
-
     unless Kernel.system((bin/"findo").to_s, "rule", "add",
                          "https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml",
                          "--file", (pkgshare/"official.yaml").to_s, "--if-missing")
