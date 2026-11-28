@@ -5,6 +5,12 @@ class Findo < Formula
   version "0.8.0"
   license "MIT"
 
+  bottle do
+    root_url "https://github.com/ygcaicn/findo/releases/download/v0.8.0"
+    sha256 cellar: :any_skip_relocation, arm64_sequoia: "ae985d1145dd994df8d8be63042498290450f31c330b0f759d208fa6803873ee"
+    sha256 cellar: :any_skip_relocation, sequoia:       "ab6e280597432da4b819df9c91884ea3fe555c3594d476846200c40bb89b64a8"
+  end
+
   depends_on :macos => :sonoma
 
   on_macos do
