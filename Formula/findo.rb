@@ -2,31 +2,32 @@
 class Findo < Formula
   desc "Find, preview, select, clean up, and collect files on macOS"
   homepage "https://github.com/ygcaicn/findo"
-  version "0.10.1"
+  version "0.11.0"
   license "MIT"
 
   bottle do
-    root_url "https://github.com/ygcaicn/findo/releases/download/v0.10.1"
-    sha256 cellar: :any_skip_relocation, arm64_sequoia: "33a4eff00204f4b8ab3c8f23d4b7ea90c9643c16142de0e716da8bd061ed2a8a"
-    sha256 cellar: :any_skip_relocation, sequoia:       "62725cf6bb20b4fc43db6fe1d65a178430dccdffb186516a2867562ef94db56f"
+    root_url "https://github.com/ygcaicn/findo/releases/download/v0.11.0"
+    sha256 cellar: :any_skip_relocation, arm64_sequoia: "db33032b20a63d3be163459095805893fdd87187375775de7c56c42fbf53b1e6"
+    sha256 cellar: :any_skip_relocation, sequoia:       "5dbcdf62d5fa84efe8b06728cd089750a6d4b061b2b828ecadc4be5bfe3dcbe7"
   end
 
   depends_on :macos => :sonoma
 
   on_macos do
     on_arm do
-      url "https://github.com/ygcaicn/findo/releases/download/v0.10.1/findo_darwin_arm64.tar.gz"
-      sha256 "6c9f45c402d1c0c424ce888a6c7fac0c537ae6307d1ad88154712d870b2c68c9"
+      url "https://github.com/ygcaicn/findo/releases/download/v0.11.0/findo_darwin_arm64.tar.gz"
+      sha256 "1c3dc55b832c937b6901045efd14fc57b66faa8293848d987d73f3375da17425"
     end
     on_intel do
-      url "https://github.com/ygcaicn/findo/releases/download/v0.10.1/findo_darwin_amd64.tar.gz"
-      sha256 "faaad69b7fae02ed987897de2e8bae7beffb851ba79f34a12da8ddd9a789912c"
+      url "https://github.com/ygcaicn/findo/releases/download/v0.11.0/findo_darwin_amd64.tar.gz"
+      sha256 "0ff53f98ea6303b9ee396d3ba0aaa3954e0a135ae067bac62fee618c13d409a7"
     end
   end
 
   def install
     bin.install "findo"
     pkgshare.install "official.yaml"
+    pkgshare.install "macos-caches.yaml"
   end
 
   def post_install
