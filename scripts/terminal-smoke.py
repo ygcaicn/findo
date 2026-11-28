@@ -35,8 +35,12 @@ def until(fd,out,needle,seconds=8):
 pids=[]
 try:
  started=time.monotonic();pid,fd,out=start();pids.append(pid)
- assert until(fd,out,b'file-0000.txt',60),out[:8000]+out[-2000:]
+ # Incremental scans preserve the first focused item, so the final viewport
+ # need not start at file-0000 on a slower machine.
+ assert until(fd,out,b'file-',60),out[:8000]+out[-2000:]
  assert until(fd,out,f'{fixture_count+1}/{fixture_count+1} files'.encode(),60),out[-2000:]
+ os.write(fd,b'g')
+ assert until(fd,out,b'file-0000.txt'),out[-2000:]
  read(fd,out,1)
  os.write(fd,b'/.txt\r'); assert until(fd,out,b'Query: .txt'),out[-2000:]
  read(fd,out,.3)
