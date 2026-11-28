@@ -38,12 +38,15 @@ type entryPresentation struct {
 	fallbackTemplate  string
 	secondaryTemplate string
 	tipTemplate       string
+	templateRules     [4]string
+	treeContext       *treePresentationContext
 }
 type presentationClassifier struct {
-	labels []string
-	id     string
-	spec   classifierSpec
-	when   listSearch
+	treeBound bool
+	labels    []string
+	id        string
+	spec      classifierSpec
+	when      listSearch
 }
 type presentationEngine struct {
 	classifiers []presentationClassifier
@@ -146,14 +149,15 @@ func newPresentationEngine(configuration appConfiguration, catalog *ruleCatalog)
 		badge.Tip = safeText(badge.Tip)
 		engine.badges[id] = badge
 	}
-	for id, spec := range configuration.Classifiers {
-		if !validQualifiedRuleName(id) {
+	for id, spec := range presentationClassifiers(configuration, catalog) {
+		if spec.inlineRule == "" && !validQualifiedRuleName(id) {
 			return nil, fmt.Errorf(tr("无效识别器 id：%s"), id)
 		}
 		when, err := parseListSearchWithRules(spec.When, catalog.inNamespace(spec.Namespace))
 		if err != nil {
 			return nil, fmt.Errorf(tr("识别器 %s：%w"), id, err)
 		}
+		bindTreeQueryReferences(when.node, catalog)
 		if queryUsesLabels(when.node, catalog) {
 			return nil, fmt.Errorf(tr("识别器 %s 的 when 不能依赖 label:，以避免循环识别"), id)
 		}
@@ -165,8 +169,12 @@ func newPresentationEngine(configuration appConfiguration, catalog *ruleCatalog)
 				return nil, fmt.Errorf(tr("识别器 %s：%w"), id, err)
 			}
 		}
-		for _, template := range []*string{spec.Display.Name, spec.Display.Fallback, spec.Display.Secondary, spec.Display.Tip} {
-			if err := validateTemplate(template); err != nil {
+		for _, template := range spec.Display.templates() {
+			validate := validateTemplate
+			if spec.inlineNode != nil {
+				validate = validateTreeTemplate
+			}
+			if err := validate(template); err != nil {
 				return nil, fmt.Errorf(tr("识别器 %s：%w"), id, err)
 			}
 		}
@@ -214,7 +222,7 @@ func newPresentationEngine(configuration appConfiguration, catalog *ruleCatalog)
 				labels = appendLabel(labels, label)
 			}
 		}
-		engine.classifiers = append(engine.classifiers, presentationClassifier{id: id, spec: spec, when: when, labels: labels})
+		engine.classifiers = append(engine.classifiers, presentationClassifier{id: id, spec: spec, when: when, labels: labels, treeBound: queryUsesTree(when.node, catalog, map[string]bool{})})
 	}
 	for id, badge := range engine.badges {
 		if !validQualifiedRuleName(id) || badge.Label == "" {
@@ -235,6 +243,22 @@ func newPresentationEngine(configuration appConfiguration, catalog *ruleCatalog)
 		}
 		if priorityA != priorityB {
 			return priorityA < priorityB
+		}
+		inlineA, inlineB := a.spec.inlineRule != "", b.spec.inlineRule != ""
+		if inlineA != inlineB {
+			return inlineA
+		}
+		if inlineA {
+			depthA, depthB := 1, 1
+			if a.spec.inlineNode != nil {
+				depthA = len(treeChain(a.spec.inlineNode))
+			}
+			if b.spec.inlineNode != nil {
+				depthB = len(treeChain(b.spec.inlineNode))
+			}
+			if depthA != depthB {
+				return depthA < depthB
+			}
 		}
 		return a.id < b.id
 	})
@@ -389,7 +413,7 @@ func (session *presentationSession) apply(ctx context.Context, file *fileEntry, 
 	entry := searchEntry{full: file.path, folded: file.foldedPath, file: *file, now: now, ruleMemo: &ruleMemo{known: file.ruleKnown, matched: file.ruleMatched}}
 
 	for index, classifier := range session.engine.classifiers {
-		if !classifier.when.match(entry) {
+		if classifier.treeBound && !file.treeReady || !classifier.when.match(entry) {
 			continue
 		}
 		spec := classifier.spec
@@ -420,7 +444,7 @@ func (session *presentationSession) apply(ctx context.Context, file *fileEntry, 
 			project := session.project(ctx, *file, *spec.Project)
 			view.projectName, view.projectPath = project.name, project.path
 		}
-		display := spec.Display
+		display := spec.Display.localized()
 		if display.Icon != nil {
 			view.icon = *display.Icon
 		}
@@ -433,15 +457,19 @@ func (session *presentationSession) apply(ctx context.Context, file *fileEntry, 
 		}
 		if display.Name != nil {
 			view.nameTemplate = *display.Name
+			view.templateRules[0] = inlineTemplateRule(spec, *display.Name)
 		}
 		if display.Fallback != nil {
 			view.fallbackTemplate = *display.Fallback
+			view.templateRules[1] = inlineTemplateRule(spec, *display.Fallback)
 		}
 		if display.Secondary != nil {
 			view.secondaryTemplate = *display.Secondary
+			view.templateRules[2] = inlineTemplateRule(spec, *display.Secondary)
 		}
 		if display.Tip != nil {
 			view.tipTemplate = *display.Tip
+			view.templateRules[3] = inlineTemplateRule(spec, *display.Tip)
 		}
 	}
 	if cacheLabels {
@@ -476,16 +504,16 @@ func renderEntryPresentation(file *fileEntry) {
 		fields = entryFields(*file)
 	}
 	if view.nameTemplate != "" {
-		view.name = renderTemplate(view.nameTemplate, fields)
+		view.name = renderPresentationTemplate(*file, view.nameTemplate, view.templateRules[0], fields)
 		if strings.TrimSpace(view.name) == "" {
-			view.name = renderTemplate(view.fallbackTemplate, fields)
+			view.name = renderPresentationTemplate(*file, view.fallbackTemplate, view.templateRules[1], fields)
 		}
 		if strings.TrimSpace(view.name) == "" {
 			view.name = file.name
 		}
 	}
-	view.secondary = renderTemplate(view.secondaryTemplate, fields)
-	view.tip = renderTemplate(view.tipTemplate, fields)
+	view.secondary = renderPresentationTemplate(*file, view.secondaryTemplate, view.templateRules[2], fields)
+	view.tip = renderPresentationTemplate(*file, view.tipTemplate, view.templateRules[3], fields)
 	if len(view.resolverErrors) > 0 {
 		if view.tip != "" {
 			view.tip += " · "
@@ -583,6 +611,9 @@ func (engine *presentationEngine) marks(file fileEntry, mode string) string {
 		icon = "F"
 		if file.isDirectory() {
 			icon = "D"
+		}
+		if file.groupKey != "" {
+			icon = "G"
 		}
 		labels := map[string]string{"document.pdf": "PDF", "image": "IMG", "video": "VID", "audio": "AUD", "dependencies.node": "N", "environment.python": "PY", "cache.python": "PY", "cache.rust": "RS", "cache.xcode": "X", "archive": "ZIP", "database.sqlite": "DB"}
 		if label := labels[view.category]; label != "" {

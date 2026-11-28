@@ -11,6 +11,8 @@ import (
 
 type searchEntry struct {
 	full, folded string
+	findPath     string
+	depth        int // Relative to the current scan root; -1 when unavailable.
 	file         fileEntry
 	now          time.Time
 	ruleMemo     *ruleMemo
@@ -18,10 +20,12 @@ type searchEntry struct {
 type searchMatcher func(searchEntry) bool
 
 type listSearch struct {
-	match searchMatcher
-	fold  bool
-	node  *searchNode
-	rules bool
+	roots      []scanTarget
+	contextual bool
+	match      searchMatcher
+	fold       bool
+	node       *searchNode
+	rules      bool
 }
 
 func (query listSearch) matches(entry fileEntry) bool {
@@ -32,7 +36,10 @@ func (query listSearch) matchesAt(entry fileEntry, now time.Time) bool {
 	if query.match == nil {
 		return true
 	}
-	path := searchEntry{full: entry.path, file: entry, now: now}
+	if entry.size < 0 && queryNeedsDirectorySize(query.node) {
+		return false
+	}
+	path := searchEntry{full: entry.path, file: entry, now: now, depth: -1}
 	if query.rules {
 		path.ruleMemo = &ruleMemo{}
 	}
@@ -40,6 +47,21 @@ func (query listSearch) matchesAt(entry fileEntry, now time.Time) bool {
 		path.folded = entry.foldedPath
 		if path.folded == "" {
 			path.folded = strings.ToLower(path.full)
+		}
+	}
+	if query.contextual {
+		for _, root := range query.roots {
+			if !pathWithinDirectory(entry.path, root.root) {
+				continue
+			}
+			path.depth = relativeScanDepth(root.root, entry.path)
+			path.findPath = queryFindPath(entry.path, root.root, root.findRoot)
+			if query.match(path) {
+				return true
+			}
+		}
+		if path.depth >= 0 {
+			return false
 		}
 	}
 	return query.match(path)
@@ -110,6 +132,7 @@ func tokenizeListSearch(query string) ([]searchToken, error) {
 			}
 		}
 		patternMode := searchPrefixes[token.mode].pattern
+		regexMode := token.mode == "re" || token.mode == "regex"
 		valueStart := index
 		var value strings.Builder
 		var quote rune
@@ -148,19 +171,19 @@ func tokenizeListSearch(query string) ([]searchToken, error) {
 				break
 			}
 			if character == '[' && patternMode {
-				end := searchClassEnd(runes, index, token.mode == "re")
+				end := searchClassEnd(runes, index, regexMode)
 				value.WriteString(string(runes[index:end]))
 				index = end
 				continue
 			}
 			if character == '(' {
-				if token.mode != "re" {
+				if !regexMode {
 					break
 				}
 				regexDepth++
 			}
 			if character == ')' {
-				if token.mode != "re" || regexDepth == 0 {
+				if !regexMode || regexDepth == 0 {
 					break
 				}
 				regexDepth--
@@ -262,6 +285,7 @@ type listSearchParser struct {
 	fold    bool
 	rules   bool
 	catalog *ruleCatalog
+	startup bool
 }
 
 func parseListSearch(query string) (listSearch, error) {
@@ -273,11 +297,15 @@ func parseListSearch(query string) (listSearch, error) {
 }
 
 func parseListSearchWithRules(query string, catalog *ruleCatalog) (listSearch, error) {
+	return parseSearchWithRules(query, catalog, false)
+}
+
+func parseSearchWithRules(query string, catalog *ruleCatalog, startup bool) (listSearch, error) {
 	tokens, err := tokenizeListSearch(query)
 	if err != nil {
 		return listSearch{}, err
 	}
-	parser := listSearchParser{tokens: tokens, catalog: catalog}
+	parser := listSearchParser{tokens: tokens, catalog: catalog, startup: startup}
 	if parser.current().kind == searchEnd {
 		return listSearch{}, nil
 	}
@@ -288,7 +316,7 @@ func parseListSearchWithRules(query string, catalog *ruleCatalog) (listSearch, e
 	if err != nil {
 		return listSearch{}, err
 	}
-	return listSearch{match: node.matches, fold: parser.fold, node: node, rules: parser.rules}, nil
+	return listSearch{match: node.matches, fold: parser.fold, node: node, rules: parser.rules, contextual: queryHasDepth(node) || queryUsesFindPaths(node)}, nil
 }
 
 func (parser *listSearchParser) current() searchToken { return parser.tokens[parser.index] }
@@ -352,6 +380,9 @@ func (parser *listSearchParser) parseUnary(depth int) (*searchNode, error) {
 		return term, nil
 	case searchTerm:
 		parser.index++
+		if (token.mode == "maxdepth" || token.mode == "mindepth") && !parser.startup {
+			return nil, searchErrorAt(token.pos, fmt.Sprintf(tr("%s: 仅用于启动查询；列表搜索不能改变扫描深度"), token.mode))
+		}
 		if token.mode == "lable" {
 			token.mode = "label"
 		}
@@ -390,9 +421,17 @@ func (parser *listSearchParser) parseUnary(depth int) (*searchNode, error) {
 // Unlike filepath.Match, wildcards here span directory separators. Anchor the
 // pattern to the entire path; regex terms instead keep their own anchor rules.
 func compileListGlob(pattern string) (*regexp.Regexp, error) {
+	return compileListGlobCase(pattern, true)
+}
+
+func compileListGlobCase(pattern string, insensitive bool) (*regexp.Regexp, error) {
 	runes := []rune(pattern)
 	var result strings.Builder
-	result.WriteString(`(?is)\A`)
+	if insensitive {
+		result.WriteString(`(?is)\A`)
+	} else {
+		result.WriteString(`(?s)\A`)
+	}
 	for index := 0; index < len(runes); index++ {
 		switch character := runes[index]; character {
 		case '*':

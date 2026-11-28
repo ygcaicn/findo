@@ -15,6 +15,7 @@ func (m *model) requestPreview(path string, delay time.Duration) tea.Cmd {
 	}
 	m.previewID = m.preview.request()
 	m.previewPath, m.previewOpen = path, path != ""
+	m.previewEntry = path
 	id, controller, mode := m.previewID, m.preview, m.previewMode
 	if !m.statusNotice {
 		if path == "" {
@@ -44,7 +45,7 @@ func waitPreviewMessage(process *previewProcess) tea.Cmd {
 
 func previewListKey(name string) (tea.KeyMsg, bool) {
 	switch name {
-	case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "j", "k", "J", "K", "l", "d", "u", "a", "o", "x", "c", "y", "s", "r", "g", "G":
+	case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "j", "k", "J", "K", "h", "l", "d", "u", "a", "o", "x", "c", "y", "s", "r", "g", "G":
 		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(name)}, true
 	case "shift+j":
 		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'J'}}, true
@@ -91,23 +92,48 @@ func isVideoPath(path string) bool {
 }
 
 func (m model) togglePreview() (tea.Model, tea.Cmd) {
-	path := ""
-	if !m.previewOpen {
-		path = m.focusedPath()
-		if path == "" {
-			return m, nil
-		}
+	if m.previewOpen {
+		cmd := m.requestPreview("", 0)
+		return m, cmd
 	}
-	cmd := m.requestPreview(path, 0)
+	cmd := m.requestFocusedPreview(0)
 	return m, cmd
 }
 
-func (m *model) syncPreview() tea.Cmd {
-	if !m.previewOpen || m.focusedPath() == m.previewPath {
+func (m *model) requestFocusedPreview(delay time.Duration) tea.Cmd {
+	file, ok := m.focusedFile()
+	if !ok {
+		if m.previewOpen {
+			return m.requestPreview("", 0)
+		}
 		return nil
 	}
-	// Coalesce held arrow keys so only the last file launches Quick Look.
-	return m.requestPreview(m.focusedPath(), 100*time.Millisecond)
+	path := file.path
+	if file.groupKey != "" {
+		path = file.groupPreviewPath
+		if path == "" {
+			var err error
+			path, err = m.preview.groupSnapshot(m.tree.index, file)
+			if err != nil {
+				m.status, m.statusErr = tr("无法打开预览：")+err.Error(), true
+				return nil
+			}
+		}
+	}
+	cmd := m.requestPreview(path, delay)
+	m.previewEntry = file.path
+	if !m.statusNotice {
+		m.status, m.statusErr = tr("预览：")+file.name, false
+	}
+	return cmd
+}
+
+func (m *model) syncPreview() tea.Cmd {
+	if !m.previewOpen || m.focusedPath() == m.previewEntry {
+		return nil
+	}
+	// Coalesce held arrow keys so only the last item launches Quick Look.
+	return m.requestFocusedPreview(100 * time.Millisecond)
 }
 
 func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
@@ -135,11 +161,19 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 			switch msg.Type {
 			case "key":
 				if key, ok := previewListKey(msg.Key); ok {
+					if m.treeEnabled() {
+						if msg.Key == "left" {
+							key = tea.KeyMsg{Type: tea.KeyLeft}
+						}
+						if msg.Key == "right" {
+							key = tea.KeyMsg{Type: tea.KeyRight}
+						}
+					}
 					if m.searching && m.searchError != nil {
 						break
 					}
 					requiresCurrentItem := msg.Key == "d" || msg.Key == "backspace" || msg.Key == "c" || msg.Key == "x"
-					if requiresCurrentItem && (msg.ID != m.previewID || msg.Path != m.previewPath || msg.Path != m.focusedPath()) {
+					if requiresCurrentItem && (msg.ID != m.previewID || msg.Path != m.previewPath || m.previewEntry != m.focusedPath()) {
 						m.status = tr("预览正在切换，待当前文件显示后可操作")
 						break
 					}
@@ -148,8 +182,8 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 					next, keyCmd := m.handleKey(key)
 					m = next.(model)
 					var previewCmd tea.Cmd
-					if m.previewOpen && m.focusedPath() != m.previewPath {
-						previewCmd = m.requestPreview(m.focusedPath(), 0)
+					if m.previewOpen && m.focusedPath() != m.previewEntry {
+						previewCmd = m.requestFocusedPreview(0)
 					}
 					cmd = tea.Batch(keyCmd, previewCmd)
 				}
@@ -163,6 +197,12 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 			case "select":
 				m.navigationCount = 0
 				if m.fileOperationBusy() {
+					break
+				}
+				if file, ok := m.focusedFile(); ok && file.groupKey != "" {
+					if msg.ID == m.previewID && msg.Path == m.previewPath && m.previewEntry == file.path {
+						m.toggleFocusedSelection()
+					}
 					break
 				}
 				if m.rows != nil {
@@ -187,9 +227,9 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 				if msg.ID == m.previewID {
 					m.previewMode = msg.Mode
 					if !m.statusNotice {
-						m.status, m.statusErr = tr("原生预览：")+filepath.Base(msg.Path), false
+						m.status, m.statusErr = tr("原生预览：")+m.previewTitle(msg.Path), false
 						if msg.Mode == "player" {
-							m.status = tr("原生播放器：") + filepath.Base(msg.Path)
+							m.status = tr("原生播放器：") + m.previewTitle(msg.Path)
 						}
 					}
 				}
@@ -205,7 +245,8 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		return m, tea.Batch(cmd, waitPreviewMessage(msg.process))
+		command := tea.Batch(cmd, m.startPagedView(), m.startSelection(), waitPreviewMessage(msg.process))
+		return m, command
 	case previewExited:
 		if msg.id != m.previewID || (msg.process != nil && msg.process != m.previewProcess) || !m.previewOpen {
 			return m, nil
@@ -226,4 +267,11 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	cmd := m.syncPreview()
 	return m, cmd
+}
+
+func (m model) previewTitle(path string) string {
+	if file, ok := m.focusedFile(); ok && file.groupKey != "" && file.path == m.previewEntry {
+		return file.name
+	}
+	return filepath.Base(path)
 }

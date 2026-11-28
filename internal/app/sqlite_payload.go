@@ -13,7 +13,17 @@ import (
 // field names. The outer .fo preview is compressed as one small Zstd frame.
 func encodeSQLitePayload(value sqliteEntryPayload) ([]byte, error) {
 	var buffer bytes.Buffer
-	buffer.WriteByte(1)
+	version := byte(1)
+	if value.TreeReady {
+		version = 2
+	}
+	for _, rule := range value.Presentation.TemplateRules {
+		if rule != "" {
+			version = 3
+			break
+		}
+	}
+	buffer.WriteByte(version)
 	encoder := indexEncoder{writer: &buffer}
 	encoder.u(uint64(value.Mode))
 	encoder.i(value.RawSize)
@@ -56,13 +66,25 @@ func encodeSQLitePayload(value sqliteEntryPayload) ([]byte, error) {
 	for _, text := range []string{value.Label, value.Project, value.Category, value.ProjectTitle} {
 		encoder.text(text)
 	}
+	if version >= 2 {
+		data, err := json.Marshal(value.Tree)
+		if err != nil {
+			return nil, err
+		}
+		encoder.text(string(data))
+	}
+	if version >= 3 {
+		for _, rule := range view.TemplateRules {
+			encoder.text(rule)
+		}
+	}
 	return buffer.Bytes(), encoder.err
 }
 func decodeSQLitePayload(data []byte, value *sqliteEntryPayload) error {
 	if len(data) == 0 {
 		return fmt.Errorf("empty row payload")
 	}
-	if data[0] != '\x01' {
+	if data[0] != '\x01' && data[0] != '\x02' && data[0] != '\x03' {
 		return json.Unmarshal(data, value)
 	}
 	decoder := indexDecoder{reader: bufio.NewReader(bytes.NewReader(data[1:]))}
@@ -109,6 +131,17 @@ func decodeSQLitePayload(data []byte, value *sqliteEntryPayload) error {
 	value.Covered = int(decoder.u())
 	for _, target := range []*string{&value.Label, &value.Project, &value.Category, &value.ProjectTitle} {
 		*target = decoder.text()
+	}
+	if data[0] >= '\x02' {
+		value.TreeReady = true
+		if err := json.Unmarshal([]byte(decoder.text()), &value.Tree); err != nil {
+			return err
+		}
+	}
+	if data[0] >= '\x03' {
+		for i := range view.TemplateRules {
+			view.TemplateRules[i] = decoder.text()
+		}
 	}
 	if decoder.err != nil {
 		return decoder.err

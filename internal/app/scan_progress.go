@@ -175,6 +175,10 @@ func (m *model) applyScanPreview() {
 	}
 	focus := m.focusedPath()
 	m.scanPreview = snapshot
+	if m.rowSelection != nil && m.rowSelection.count > 0 {
+		// Directory sizes may have changed behind stable row IDs.
+		m.rowSelection.known = false
+	}
 	m.rows, m.rowOrder = snapshot.store, snapshot.order
 	m.appliedQuery, m.appliedSort = snapshot.query, snapshot.mode
 	m.files, m.visible, m.pathIndex, m.orderedKeys, m.visibility = nil, nil, nil, nil, nil

@@ -17,7 +17,10 @@ type rootContext struct {
 }
 
 func sourceContext(parent *rootContext, spec rootSpec) *rootContext {
-	if spec.Mode == "" || spec.Mode == "inherit" {
+	if spec.parent != nil {
+		parent = sourceContext(parent, *spec.parent)
+	}
+	if (spec.Mode == "" || spec.Mode == "inherit") && spec.Prune == "" {
 		return parent
 	}
 	scope := &rootContext{parent: parent, spec: spec}
@@ -53,7 +56,7 @@ func newRootResolution(ctx context.Context) *rootResolution {
 }
 
 func (scope *rootContext) dynamic() bool {
-	return scope != nil && (scope.spec.Resolver != nil || scope.spec.Mode == "append" && scope.parent.dynamic())
+	return scope != nil && (scope.spec.Resolver != nil || scope.spec.Mode != "replace" && scope.parent.dynamic())
 }
 
 func (scope *rootContext) resolve(input []scanTarget, home string, session *rootResolution) ([]scanTarget, error) {
@@ -65,7 +68,7 @@ func (scope *rootContext) resolve(input []scanTarget, home string, session *root
 		return targets, nil
 	}
 	var result []scanTarget
-	if scope.spec.Mode == "append" {
+	if scope.spec.Mode == "append" || scope.spec.Mode == "inherit" || scope.spec.Mode == "" {
 		inherited, err := scope.parent.resolve(input, home, session)
 		if err != nil {
 			return nil, err
@@ -132,10 +135,17 @@ func (scope *rootContext) resolve(input []scanTarget, home string, session *root
 			result = append(result, scanTarget{root: root, findRoot: path})
 		}
 	}
+	prune, err := parseRootPrune(scope.spec.Prune)
+	if err != nil {
+		return nil, err
+	}
 	seen := map[string]bool{}
 	var unique []scanTarget
 	for _, target := range result {
-		key := target.root + "\x00" + target.findRoot
+		if scope.spec.Prune != "" {
+			target.prune, target.pruneExpression = prune, scope.spec.Prune
+		}
+		key := target.root + "\x00" + target.findRoot + "\x00" + target.pruneExpression
 		if !seen[key] {
 			seen[key] = true
 			unique = append(unique, target)
@@ -159,6 +169,9 @@ func (catalog *ruleCatalog) expandSource(name string, scope *rootContext, parent
 		hash := sha256.Sum256([]byte(name + fmt.Sprint(program.index) + program.kind + context.key() + strings.Join(parents, "/")))
 		id := fmt.Sprintf("source:%s:%x", name, hash[:8])
 		binding := &ruleBinding{id: name, index: program.index, context: context, guard: true, guardKind: program.kind, rootsOnly: program.kind == "directory" && program.query.node == nil, guardID: id, parentGuards: append([]string(nil), parents...), rule: appRule{Scope: "roots", Paths: []string{"."}}}
+		if node := catalog.treeOwn[name]; node != nil {
+			binding.treeNode = node.ID
+		}
 		guard := &searchNode{kind: searchTerm, token: searchToken{kind: searchTerm, mode: "rule", value: name}, binding: binding}
 		guard.match = func(entry searchEntry) bool { return catalog.matchesBinding(binding, entry.file) }
 		child, err := expand(markSourceTypes(program.query.node), context, append(append([]string(nil), parents...), id))
@@ -200,7 +213,12 @@ func shadowSourceGuards(node *searchNode) *searchNode {
 			binding := *node.binding
 			binding.skipRoot = true
 			copy.binding = &binding
-			copy.match = func(entry searchEntry) bool { return guardTypeMatches(&binding, entry.file) }
+			copy.match = func(entry searchEntry) bool {
+				if binding.treeNode != "" && entry.file.treeReady && !entry.file.hasTreeMatch(binding.treeNode) {
+					return false
+				}
+				return guardTypeMatches(&binding, entry.file)
+			}
 		}
 		return &copy
 	}

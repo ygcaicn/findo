@@ -16,31 +16,8 @@ func measureDirectory(ctx context.Context, root string) (int64, time.Time, error
 	if session, ok := ctx.Value(directoryMeasurementKey{}).(*directoryMeasurements); ok {
 		return session.measure(ctx, root)
 	}
-	var size int64
-	var modified time.Time
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.Type()&fs.ModeSymlink != 0 {
-			return nil
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		if info.ModTime().After(modified) {
-			modified = info.ModTime()
-		}
-		if info.Mode().IsRegular() {
-			size += info.Size()
-		}
-		return nil
-	})
-	return size, modified, err
+	total, err := measureDirectoryStream(ctx, root, nil, nil)
+	return total.size, total.modified, err
 }
 
 func matchesDirectoryName(patterns []string, name string) bool {
@@ -127,6 +104,16 @@ func projectFromPlist(ctx context.Context, path string, rule appRule) string {
 }
 
 func directoryEntry(ctx context.Context, path string, target scanTarget) (fileEntry, error) {
+	file, err := directoryEntryMetadata(ctx, path, target)
+	if err != nil {
+		return fileEntry{}, err
+	}
+	file.size, file.modified, err = measureDirectory(ctx, path)
+	return file, err
+}
+
+// A negative size denotes a directory whose recursive size is still pending.
+func directoryEntryMetadata(ctx context.Context, path string, target scanTarget) (fileEntry, error) {
 	info, err := scanFileInfo(ctx, path)
 	if err != nil {
 		return fileEntry{}, err
@@ -134,11 +121,7 @@ func directoryEntry(ctx context.Context, path string, target scanTarget) (fileEn
 	if !info.IsDir() {
 		return fileEntry{}, fmt.Errorf(tr("目录已被替换：%s"), path)
 	}
-	size, modified, err := measureDirectory(ctx, path)
-	if err != nil {
-		return fileEntry{}, err
-	}
-	file := fileEntry{path: path, name: info.Name(), size: size, modified: modified, info: info, category: target.rule.Name}
+	file := fileEntry{path: path, name: info.Name(), size: -1, modified: info.ModTime(), info: info, category: target.rule.Name}
 	if target.rule.Scope == "project" {
 		file.project = projectDirectory(path, target.root, target.rule.ProjectMarkers)
 		projectLabel, _ := filepath.Rel(target.root, file.project)
@@ -305,4 +288,19 @@ func collapseDirectoryEntries(result scanResult) scanResult {
 	}
 	result.files = kept
 	return result
+}
+
+func coveredByDirectory(path string, directories map[string]bool) bool {
+	if len(directories) == 0 {
+		return false
+	}
+	for parent := filepath.Dir(path); parent != path; parent = filepath.Dir(parent) {
+		if directories[parent] {
+			return true
+		}
+		if filepath.Dir(parent) == parent {
+			break
+		}
+	}
+	return false
 }

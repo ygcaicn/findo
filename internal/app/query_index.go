@@ -96,7 +96,7 @@ func queryIndexKey(opts *options, roots []string) (string, error) {
 	// Hash semantic inputs, not raw CLI arguments or automatically generated
 	// collection names. Native path predicates also depend on root spelling.
 	var nativeRoots []string
-	if opts.find.active() {
+	if opts.find.active() || opts.plan != nil && queryUsesFindPaths(opts.plan.node) {
 		for _, root := range opts.ruleRoots {
 			nativeRoots = append(nativeRoots, root.findRoot)
 		}
@@ -108,7 +108,7 @@ func queryIndexKey(opts *options, roots []string) (string, error) {
 	}
 	hash := sha256.New()
 	encoder := &indexEncoder{writer: hash}
-	for _, value := range []string{"findo-query-v1", version, runtime.GOOS, opts.query, opts.icons, language(), collect} {
+	for _, value := range []string{"findo-query-v3", version, runtime.GOOS, opts.query, opts.initialQuery, opts.icons, language(), collect} {
 		encoder.text(value)
 	}
 	for _, values := range [][]string{roots, nativeRoots, opts.find.flags, opts.find.expression, opts.configFiles} {
@@ -269,7 +269,11 @@ func (session *indexSession) saveQueryStore(ctx context.Context, store *sqliteLi
 func (session *indexSession) writeQueryStore(ctx context.Context, store *sqliteList, complete, automatic bool) error {
 	count, _, _ := store.statistics()
 	return session.writeQueryResultsState(ctx, uint64(count), complete, automatic, func(emit func(fileEntry) error) error {
-		rows, err := store.work.QueryContext(ctx, `SELECT path,size,modified,nanos,payload FROM entries WHERE visible=1 ORDER BY path`)
+		condition := "visible=1"
+		if store.revealCovered {
+			condition = "matched=1 AND visible>=0"
+		}
+		rows, err := store.work.QueryContext(ctx, `SELECT path,size,modified,nanos,payload FROM entries WHERE `+condition+` ORDER BY path`)
 		if err != nil {
 			return err
 		}

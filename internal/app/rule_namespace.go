@@ -18,6 +18,7 @@ func namespaceConfiguration(document configDocument, presets []appPreset, namesp
 	for i := range presets {
 		presets[i].ID += "@" + namespace
 		presets[i].Namespace = namespace
+		namespaceTreeDisplay(&presets[i], document.Badges, namespace)
 		for j := range presets[i].Aliases {
 			presets[i].Aliases[j] += "@" + namespace
 		}
@@ -42,4 +43,21 @@ func namespaceConfiguration(document configDocument, presets []appPreset, namesp
 	}
 	document.Classifiers, document.Badges = classifiers, badges
 	return document, presets
+}
+
+func namespaceTreeDisplay(preset *appPreset, badges map[string]badgeSpec, namespace string) {
+	if preset.Display.Badges != nil {
+		values := append([]string(nil), (*preset.Display.Badges)...)
+		for i, value := range values {
+			if _, ok := badges[value]; ok {
+				values[i] = value + "@" + namespace
+			}
+		}
+		preset.Display.Badges = &values
+	}
+	for _, id := range sortedChildIDs(preset.Children) {
+		child := preset.Children[id]
+		namespaceTreeDisplay(&child, badges, namespace)
+		preset.Children[id] = child
+	}
 }

@@ -108,7 +108,7 @@ findo ~ --index -q 'rule:doc' --auto-refresh
 findo ~/Program --index-root -q 'rule:venv'
 ```
 
-进入列表后按 `/` 输入过滤条件，例如 `size:+500M !backup`。启动与列表共用表达式语法：空格表示 AND，`or`、`!` 和括号可组合条件；`match:` 是通配符，`re:` 是正则，裸词是完整路径子串。列表搜索只过滤已扫描项，`rule:` 不会增加扫描范围。
+进入列表后按 `/` 输入过滤条件，例如 `size:+500M !backup`。空格表示 AND，`or`、`!` 和括号可组合条件；`name/iname` 匹配名称，`path/ipath` 匹配路径，分别区分/忽略大小写；`match/imath` 是 `path/ipath` 的别名，`regex:` 兼容系统 find，`re:` 使用 Go 正则，裸词是完整路径子串。`type:` 只接受 `f`、`d`，可混合搜索：`findo /Applications -q '(type:d ipath:*.app maxdepth:3) or (type:f iname:*.so)'`。列表搜索只过滤已扫描项，`rule:` 不会增加扫描范围。
 
 启动查询默认隐式添加 `!Library/CloudStorage`；传入 `--include-cloud` 取消这项默认排除，例如 `findo ~ --include-cloud -q 'rule:doc'`。
 
@@ -117,9 +117,10 @@ findo ~/Program --index-root -q 'rule:venv'
 | 按键 | 操作 |
 | --- | --- |
 | `j` / `k`、方向键 | 移动光标；`100j` / `100k` 跳过多行 |
-| 空格 / `l` / Tab | 选中或取消选中 |
+| 空格 / Tab | 选中或取消选中 |
+| `h` / `l`、`←` / `→` | 聚合列表返回 / 进入层级 |
 | Shift + 方向键 / `J` / `K` | 移动并连续选中 |
-| `p` / Enter | 打开或关闭原生预览 |
+| `p` | 打开或关闭预览；Enter 进入聚合或预览文件 |
 | `c` | 移动到收集目录 |
 | `d` / Backspace | 移入系统废纸篓 |
 | `u` | 撤回上一次收集或删除，最多 100 步 |
@@ -171,6 +172,7 @@ findo cleanup ~/Program
 - [安装、升级与卸载](docs/installation.md)
 - [完整用法、查询语法与文件操作](docs/usage.md)
 - [规则、识别器与展示配置](docs/rules.md)
+- [规则编写指南](docs/rule-authoring.md)、[规则规范 v1](docs/rule-spec.md)、[可运行案例](examples/recursive-rules/README.md)
 - [索引说明](docs/indexes.md)、[性能与基准](docs/performance.md)、[内存报告](docs/memory.md)
 - [架构](docs/architecture.md)、[开发指南](docs/development.md)、[贡献指南](CONTRIBUTING.md)
 - [终端字体](docs/fonts.md)、[版本记录](CHANGELOG.md)

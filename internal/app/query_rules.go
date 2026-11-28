@@ -12,6 +12,7 @@ import (
 )
 
 type ruleBinding struct {
+	treeNode      string
 	include       extensionMatcher
 	exclude       extensionMatcher
 	compiledTypes bool
@@ -41,20 +42,23 @@ func (binding *ruleBinding) key() string {
 }
 
 type ruleCatalog struct {
-	namespace      string
-	ambiguous      map[string][]string
-	labelDependent map[string]bool
-	labelMask      uint64
-	ruleIndex      map[string]int
-	staticMask     uint64
-	sources        map[string][]sourceProgram
-	sourceMatchers map[string]*searchNode
-	sourceBindings []*ruleBinding
-	presets        []appPreset
-	names          map[string]string
-	queries        map[string]listSearch
-	bindings       map[string][]*ruleBinding
-	home           string
+	treeNodes       map[string]*ruleTreeNode
+	treeOwn         map[string]*ruleTreeNode
+	dependencyDepth map[string]int
+	namespace       string
+	ambiguous       map[string][]string
+	labelDependent  map[string]bool
+	labelMask       uint64
+	ruleIndex       map[string]int
+	staticMask      uint64
+	sources         map[string][]sourceProgram
+	sourceMatchers  map[string]*searchNode
+	sourceBindings  []*ruleBinding
+	presets         []appPreset
+	names           map[string]string
+	queries         map[string]listSearch
+	bindings        map[string][]*ruleBinding
+	home            string
 }
 
 var defaultRules struct {
@@ -94,6 +98,16 @@ func newRuleCatalog(presets []appPreset) (*ruleCatalog, error) {
 		return nil, err
 	}
 	catalog := &ruleCatalog{ambiguous: map[string][]string{}, labelDependent: map[string]bool{}, ruleIndex: map[string]int{}, sources: map[string][]sourceProgram{}, sourceMatchers: map[string]*searchNode{}, presets: presets, home: home, names: map[string]string{}, queries: map[string]listSearch{}, bindings: map[string][]*ruleBinding{}}
+	catalog.treeNodes, catalog.treeOwn = map[string]*ruleTreeNode{}, map[string]*ruleTreeNode{}
+	for _, preset := range presets {
+		if preset.treeNode != nil {
+			if preset.treeOwn {
+				catalog.treeOwn[preset.ID] = preset.treeNode
+			} else {
+				catalog.treeNodes[preset.ID] = preset.treeNode
+			}
+		}
+	}
 	// Qualified names always resolve; short names resolve only when unique.
 	candidates := map[string][]string{}
 	for _, preset := range presets {
@@ -151,7 +165,7 @@ func newRuleCatalog(presets []appPreset) (*ruleCatalog, error) {
 		if preset.Query == "" {
 			continue
 		}
-		query, err := parseListSearchWithRules(preset.Query, catalog.inNamespace(presetNamespace(preset)))
+		query, err := parseSearchWithRules(preset.Query, catalog.inNamespace(presetNamespace(preset)), true)
 		if err != nil {
 			return nil, fmt.Errorf(tr("规则 %s：%w"), preset.ID, err)
 		}
@@ -174,12 +188,15 @@ func newRuleCatalog(presets []appPreset) (*ruleCatalog, error) {
 				query := listSearch{}
 				if selection.value != selectAll {
 					var err error
-					query, err = parseListSearchWithRules(string(selection.value), catalog.inNamespace(presetNamespace(preset)))
+					query, err = parseSearchWithRules(string(selection.value), catalog.inNamespace(presetNamespace(preset)), true)
 					if err != nil {
 						return nil, fmt.Errorf(tr("规则 %s source %d：%w"), preset.ID, index+1, err)
 					}
 					if query.node == nil {
 						return nil, fmt.Errorf(tr("规则 %s 的选择条件不能为空"), preset.ID)
+					}
+					if preset.treeOwn {
+						bindTreeQueryReferences(query.node, catalog)
 					}
 				}
 				catalog.sources[preset.ID] = append(catalog.sources[preset.ID], sourceProgram{index: index, kind: selection.kind, roots: source.Roots, query: query})
@@ -229,6 +246,7 @@ func newRuleCatalog(presets []appPreset) (*ruleCatalog, error) {
 			return nil, err
 		}
 	}
+	catalog.dependencyDepth = depths
 	labelComputed := map[string]bool{}
 	var labelRule func(string) bool
 	var labelNode func(*searchNode) bool
@@ -358,6 +376,17 @@ func referencedRules(node *searchNode) []string {
 	return result
 }
 func (catalog *ruleCatalog) matches(name string, entry searchEntry) bool {
+	if node := catalog.treeOwn[name]; node != nil && entry.file.treeReady {
+		return entry.file.hasTreeMatch(node.ID)
+	}
+	if node := catalog.treeNodes[name]; node != nil && entry.file.treeReady {
+		for _, match := range entry.file.treeMatches {
+			if match.Node == node.ID || treeRuleDescendant(match.Node, node.ID) {
+				return true
+			}
+		}
+		return false
+	}
 	index, exists := catalog.ruleIndex[name]
 	if exists && index < 64 {
 		bit := uint64(1) << uint(index)
@@ -403,6 +432,9 @@ func containsString(values []string, value string) bool {
 func (catalog *ruleCatalog) matchesBinding(binding *ruleBinding, file fileEntry) bool {
 	rule := binding.rule
 	if binding.guard {
+		if binding.treeNode != "" && file.treeReady && !file.hasTreeMatch(binding.treeNode) {
+			return false
+		}
 		return guardTypeMatches(binding, file) && (binding.skipRoot || containsString(file.ruleKeys, binding.key()))
 	}
 	if rule.Entry == "directory" {

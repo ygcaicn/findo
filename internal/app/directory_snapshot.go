@@ -40,8 +40,15 @@ func readDirectoryNode(ctx context.Context, path string) (*directoryNode, error)
 }
 
 func readDirectoryNodeNamed(ctx context.Context, path, name string) (*directoryNode, error) {
+	return readDirectoryNodeReusing(ctx, path, name, nil)
+}
+
+func readDirectoryNodeReusing(ctx context.Context, path, name string, measured map[string]*directoryNode) (*directoryNode, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if node := measured[path]; node != nil {
+		return node, nil
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -59,7 +66,7 @@ func readDirectoryNodeNamed(ctx context.Context, path, name string) (*directoryN
 			if ignore, ok := ctx.Value(indexIgnoreKey{}).(func(string) bool); ok && ignore(filepath.Join(path, entry.Name())) {
 				continue
 			}
-			child, err := readDirectoryNodeNamed(ctx, filepath.Join(path, entry.Name()), entry.Name())
+			child, err := readDirectoryNodeReusing(ctx, filepath.Join(path, entry.Name()), entry.Name(), measured)
 			if err != nil {
 				return nil, err
 			}
@@ -154,11 +161,18 @@ func unchangedIndexInfo(a, b fs.FileInfo) bool {
 		a.ModTime().Equal(b.ModTime()) && searchFileTimes(a).change.Equal(searchFileTimes(b).change)
 }
 
-type directoryMeasurements struct{ roots map[string]*directoryNode }
+type directoryMeasurements struct {
+	roots     map[string]*directoryNode
+	summaries map[string]directorySize
+}
 type directoryMeasurementKey struct{}
 
 func newDirectoryMeasurements(ctx context.Context, previous map[string]*directoryNode, changes *fileChanges) (*directoryMeasurements, error) {
 	session := &directoryMeasurements{roots: map[string]*directoryNode{}}
+	if summaryOnly, _ := ctx.Value(directorySummaryKey{}).(bool); summaryOnly {
+		session.summaries = map[string]directorySize{}
+		return session, nil
+	}
 	if changes == nil || changes.Rescan {
 		return session, nil
 	}
@@ -198,6 +212,12 @@ func newDirectoryMeasurements(ctx context.Context, previous map[string]*director
 }
 
 func (session *directoryMeasurements) measure(ctx context.Context, root string) (int64, time.Time, error) {
+	if session.summaries != nil {
+		total, err := measureDirectoryStream(ctx, root, session.summaries, func(path string, total directorySize) {
+			session.summaries[path] = total
+		})
+		return total.size, total.modified, err
+	}
 	for ancestor := root; ; ancestor = filepath.Dir(ancestor) {
 		if node := session.roots[ancestor]; node != nil {
 			relative, _ := filepath.Rel(ancestor, root)
@@ -216,7 +236,9 @@ func (session *directoryMeasurements) measure(ctx context.Context, root string) 
 			break
 		}
 	}
-	node, err := readDirectoryNode(ctx, root)
+	// Children measured for earlier size updates are already fresh in this
+	// session. Reuse them when summarizing their parent instead of walking twice.
+	node, err := readDirectoryNodeReusing(ctx, root, strings.Clone(filepath.Base(root)), session.roots)
 	if err != nil {
 		return 0, time.Time{}, err
 	}

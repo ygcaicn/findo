@@ -26,6 +26,9 @@ func TestFastFileQueriesMatchNativeBackend(t *testing.T) {
 		"rule:photo", ".pdf or .jpg", "!(.jpg or .png)", "match:*/data/* size:+3c",
 		"re:.*\\.(jpg|pdf)$", "!(size:+3c .jpg)", "size:-4c or rule:doc",
 		"mtime:-1d !backup", "!type:d", "(rule:doc or rule:photo) !match:*/data/*",
+		"iname:*.JPG", "name:*.pdf", "ipath:*/data/*.PNG", "path:*/data/*.JPG",
+		"iname:*.pdf or ipath:*.jpg", "!iname:*.png maxdepth:2",
+		"match:*.JPG", "imath:*.JPG",
 	} {
 		t.Run(expression, func(t *testing.T) {
 			fast, fastResult := scanQueryOptions(t, root, "-q", expression)

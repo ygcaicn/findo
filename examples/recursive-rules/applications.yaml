@@ -1,0 +1,34 @@
+# Runnable recursive rule example. App libraries are discovery results,
+# not a declaration that those files are disposable application caches.
+# Every query is complete and independent. Queries sharing a root are ORed.
+# The tree describes aggregation/navigation, not inherited predicates.
+version: 1
+namespace: applications-example
+
+rules:
+  applications:
+    roots:
+      paths: ["/Applications"]
+      # Visit nested .app itself, but do not descend into its contents.
+      prune: "type:d path:*.app/*.app"
+
+    rules:
+      app:
+        query: "maxdepth:10 type:d path:*.app"
+        aggregate:
+          id: "{entry.path}"
+          name: "{entry.name}"
+
+        rules:
+          contents:
+            query: "maxdepth:10 type:d path:*.app/*Contents"
+            aggregate:
+              id: "{entry.path}"
+              name: "{entry.name}"
+
+            rules:
+              shared-libraries:
+                query: "maxdepth:10 type:f path:*.app/*Contents/* iname:*.so"
+
+                display:
+                  name: "{entry.name}"

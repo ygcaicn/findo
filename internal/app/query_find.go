@@ -6,16 +6,21 @@ import (
 	"strings"
 )
 
+type queryFindContext struct {
+	root       string
+	basicRegex bool
+}
+
 // Return a necessary native condition and whether it is also sufficient.
 // A negation is pushed only when its child is exact; otherwise a native NOT
 // could exclude entries that the supplementary matcher would have accepted.
-func compileQueryFind(node *searchNode, directories, absolutePaths bool, catalog *ruleCatalog) ([]string, bool) {
+func compileQueryFind(node *searchNode, directories, absolutePaths bool, catalog *ruleCatalog, scopes ...queryFindContext) ([]string, bool) {
 	if node == nil {
 		return []string{"-true"}, true
 	}
 	switch node.kind {
 	case searchNot:
-		args, exact := compileQueryFind(node.children[0], directories, absolutePaths, catalog)
+		args, exact := compileQueryFind(node.children[0], directories, absolutePaths, catalog, scopes...)
 		if !exact {
 			return []string{"-true"}, false
 		}
@@ -31,7 +36,7 @@ func compileQueryFind(node *searchNode, directories, absolutePaths bool, catalog
 			if index > 0 {
 				args = append(args, operator)
 			}
-			part, partExact := compileQueryFind(child, directories, absolutePaths, catalog)
+			part, partExact := compileQueryFind(child, directories, absolutePaths, catalog, scopes...)
 			args = append(args, part...)
 			exact = exact && partExact
 		}
@@ -50,11 +55,39 @@ func compileQueryFind(node *searchNode, directories, absolutePaths bool, catalog
 			return []string{"-true"}, false
 		}
 		return []string{"-ipath", "*" + escapeFindGlob(token.value) + "*"}, true
-	case "match":
-		if !absolutePaths {
+	case "match", "imath":
+		flag := "-ipath"
+		if token.mode == "match" {
+			flag = "-path"
+		}
+		return []string{flag, token.value}, true
+	case "ipath", "path":
+		return []string{"-" + token.mode, token.value}, true
+	case "regex":
+		if len(scopes) > 0 && scopes[0].basicRegex {
+			return []string{"-regex", token.value}, true
+		}
+		return []string{"-true"}, false
+	case "name", "iname":
+		return []string{"-" + token.mode, token.value}, true
+	case "maxdepth", "mindepth":
+		depth, _ := strconv.Atoi(token.value)
+		if token.mode == "mindepth" && depth == 0 {
+			return []string{"-true"}, true
+		}
+		if len(scopes) == 0 || depth > 256 {
 			return []string{"-true"}, false
 		}
-		return []string{"-ipath", token.value}, true
+		// find's -path wildcards span separators. N literal separators test
+		// depth >= N without invoking the global -maxdepth inside an OR branch.
+		root := escapeFindGlob(scopes[0].root)
+		base := escapeFindGlob(strings.TrimRight(scopes[0].root, "/"))
+		if token.mode == "maxdepth" {
+			pattern := base + strings.Repeat("/*", depth+1)
+			return []string{"(", "-path", root, "-o", "!", "-path", pattern, ")"}, true
+		}
+		pattern := base + strings.Repeat("/*", depth)
+		return []string{"(", "!", "-path", root, "-a", "-path", pattern, ")"}, true
 	case "label", "lable":
 		return []string{"-true"}, false
 	case "re":
@@ -102,7 +135,7 @@ func compileQueryFind(node *searchNode, directories, absolutePaths bool, catalog
 		return append(args, ")"), binding.rule.Scope == "roots" && containsString(binding.rule.Paths, ".")
 	case "type":
 		value := strings.ToLower(token.value)
-		file := value == "f" || value == "file"
+		file := value == "f"
 		if !directories {
 			if file {
 				return []string{"-true"}, true

@@ -145,7 +145,7 @@ func (annotations *ruleAnnotations) apply(file *fileEntry, now time.Time) {
 				continue
 			}
 			for _, root := range roots {
-				if (!binding.rootsOnly && pathWithinDirectory(file.path, root.root)) || (binding.rootsOnly && file.path == root.root) {
+				if !root.prunesPath(file.path) && ((!binding.rootsOnly && pathWithinDirectory(file.path, root.root)) || (binding.rootsOnly && file.path == root.root)) {
 					file.ruleKeys = append(file.ruleKeys, key)
 					break
 				}

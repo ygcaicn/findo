@@ -121,8 +121,10 @@ func (m observedLiveModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	switch message.(type) {
 	case scanResult, liveScanResult:
 		var paths []string
-		for _, file := range m.files {
-			paths = append(paths, file.path)
+		for rank := 0; rank < m.visibleCount(); rank++ {
+			if file, ok := m.fileAtRank(rank); ok {
+				paths = append(paths, file.path)
+			}
 		}
 		select {
 		case m.observations <- paths:

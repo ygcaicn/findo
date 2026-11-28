@@ -72,6 +72,20 @@ func (m *model) refreshFileCacheWithIndex(indexReady bool) {
 		m.maxMarkWidth = max(m.maxMarkWidth, width)
 	}
 	m.fallbackNames = nil
+	if m.opts.plan != nil && m.opts.plan.keepChildren {
+		directories := map[string]bool{}
+		for _, file := range m.files {
+			if file.isDirectory() {
+				directories[file.path] = true
+			}
+		}
+		m.totalBytes = 0
+		for _, file := range m.files {
+			if !coveredByDirectory(file.path, directories) {
+				m.totalBytes += max(file.size, 0)
+			}
+		}
+	}
 	if len(fallback) > 0 {
 		m.fallbackNames = directoryDisplayNames(fallback)
 		paths := map[string]bool{}
@@ -87,7 +101,7 @@ func (m *model) refreshFileCacheWithIndex(indexReady bool) {
 }
 func (m *model) filterVisible(focus string) {
 	if m.rows != nil {
-		filter, err := parseListSearchWithRules(m.query, m.opts.catalog)
+		filter, err := m.parseListFilter()
 		m.searchCompiledQuery, m.searchError = m.query, err
 		if err == nil {
 			m.searchFilter = filter
@@ -103,7 +117,8 @@ func (m *model) filterVisible(focus string) {
 		if catalog == nil {
 			catalog, _ = builtinRuleCatalog()
 		}
-		filter, err := parseListSearchWithRules(m.query, catalog)
+		filter, err := parseSearchWithRules(m.query, catalog, true)
+		filter.roots = m.filterRoots()
 		m.searchCompiledQuery, m.searchError = m.query, err
 		if err == nil {
 			m.searchFilter = filter
@@ -117,7 +132,8 @@ func (m *model) filterVisible(focus string) {
 		clear(m.visibility)
 	}
 	m.visibleDirectoryCount = 0
-	if m.searchFilter.match == nil {
+	keepChildren := m.opts.plan != nil && m.opts.plan.keepChildren
+	if m.searchFilter.match == nil && !keepChildren {
 		if cap(m.visible) < len(m.files) {
 			m.visible = make([]int, len(m.files))
 		} else {
@@ -135,9 +151,18 @@ func (m *model) filterVisible(focus string) {
 		return
 	}
 	now := time.Now()
+	var directories map[string]bool
+	if keepChildren {
+		directories = map[string]bool{}
+		for _, file := range m.files {
+			if file.isDirectory() && m.searchFilter.matchesAt(file, now) {
+				directories[file.path] = true
+			}
+		}
+	}
 	found := -1
 	for index, file := range m.files {
-		if !m.searchFilter.matchesAt(file, now) {
+		if !m.searchFilter.matchesAt(file, now) || coveredByDirectory(file.path, directories) {
 			continue
 		}
 		if file.path == focus {
@@ -154,6 +179,26 @@ func (m *model) filterVisible(focus string) {
 	}
 	m.cursor = max(0, min(m.cursor, len(m.visible)-1))
 	m.keepVisible()
+}
+
+func (m model) filterRoots() []scanTarget {
+	if len(m.opts.ruleRoots) > 0 {
+		return m.opts.ruleRoots
+	}
+	if len(m.opts.targets) == 0 && m.opts.root != "" {
+		return []scanTarget{{root: m.opts.root, findRoot: m.opts.findRoot}}
+	}
+	return m.opts.targets
+}
+
+func (m model) parseListFilter() (listSearch, error) {
+	catalog := m.opts.catalog
+	if catalog == nil {
+		catalog, _ = builtinRuleCatalog()
+	}
+	filter, err := parseSearchWithRules(m.query, catalog, true)
+	filter.roots = m.filterRoots()
+	return filter, err
 }
 
 func (m model) pageSize() int { return max(1, m.height-11) }
@@ -175,6 +220,12 @@ func (m *model) moveCursor(delta int) {
 }
 
 func (m *model) selectAndMoveCursor(delta int) {
+	if m.treeEnabled() {
+		start := m.cursor
+		m.moveCursor(delta)
+		m.treeSelection(min(start, m.cursor), max(start, m.cursor), false)
+		return
+	}
 	if m.rows != nil {
 		start := m.cursor
 		m.moveCursor(delta)
@@ -219,6 +270,9 @@ func (m *model) setSort(mode sortMode) {
 }
 
 func (m model) focusedFile() (fileEntry, bool) {
+	if m.treeEnabled() && !m.treeRendering {
+		return m.fileAtRank(m.cursor)
+	}
 	if m.rows != nil {
 		return m.fileAtRank(m.cursor)
 	}

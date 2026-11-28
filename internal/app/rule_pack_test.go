@@ -123,7 +123,7 @@ func TestRulePackFailedChangesPreserveActiveRegistry(t *testing.T) {
 	store.client = server.Client()
 	runRuleFixture(t, store, "add", server.URL)
 	original, _ := os.ReadFile(store.registryPath())
-	for _, failure := range []string{"http", "malformed", "same version changed", "downgrade", "cycle", "future findo", "resolver", "oversize", "changed id"} {
+	for _, failure := range []string{"http", "malformed", "same version changed", "downgrade", "cycle", "future findo", "invalid resolver", "oversize", "changed id"} {
 		t.Run(failure, func(t *testing.T) {
 			status = http.StatusOK
 			switch failure {
@@ -139,8 +139,8 @@ func TestRulePackFailedChangesPreserveActiveRegistry(t *testing.T) {
 				content = rulePackFixture("sample", "1.1.0", "rule:sample-rule")
 			case "future findo":
 				content = bytes.Replace(rulePackFixture("sample", "1.1.0", "rule:doc"), []byte(`"min_findo_version":"0.9.0"`), []byte(`"min_findo_version":"999.0.0"`), 1)
-			case "resolver":
-				content = []byte(`{"schema_version":1,"namespace":"sample","update_url":"https://fixture.invalid/source","version":"1.1.0","min_findo_version":"0.9.0","config":{"version":1,"rules":{"remote":{"sources":[{"roots":{"resolver":{"command":["sh","-c","touch /tmp/should-not-run"]}},"select":{"files":true}}]}}}}`)
+			case "invalid resolver":
+				content = []byte(`{"schema_version":1,"namespace":"sample","update_url":"https://fixture.invalid/source","version":"1.1.0","min_findo_version":"0.9.0","config":{"version":1,"rules":{"remote":{"sources":[{"roots":{"resolver":{"command":[]}},"select":{"files":true}}]}}}}`)
 			case "oversize":
 				content = bytes.Repeat([]byte("x"), maxRulePackBytes+1)
 			case "changed id":

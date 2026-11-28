@@ -23,12 +23,14 @@ const (
 )
 
 type movedFile struct {
-	path       string
-	storedPath string
-	size       int64
-	info       fs.FileInfo
-	entry      fileEntry
-	kind       moveKind
+	hooks       []trashHookRecord
+	hookPending bool
+	path        string
+	storedPath  string
+	size        int64
+	info        fs.FileInfo
+	entry       fileEntry
+	kind        moveKind
 }
 
 type restoreFailure struct {
@@ -37,9 +39,11 @@ type restoreFailure struct {
 }
 
 type restoreResult struct {
-	restored []fileEntry
-	items    []movedFile
-	failures []restoreFailure
+	completedHooks []trashHookRecord
+	hooksCompleted int
+	restored       []fileEntry
+	items          []movedFile
+	failures       []restoreFailure
 }
 
 func validateForRestore(item movedFile) error {
@@ -70,6 +74,10 @@ func validateForRestore(item movedFile) error {
 }
 
 func restoreFiles(items []movedFile) restoreResult {
+	return restoreFilesUsing(items, systemRestore)
+}
+
+func restoreFilesUsing(items []movedFile, sink func([]movedFile) restoreResult) restoreResult {
 	var result restoreResult
 	items = slices.Clone(items)
 	slices.SortStableFunc(items, func(a, b movedFile) int { return pathDepth(a.path) - pathDepth(b.path) })
@@ -84,8 +92,17 @@ func restoreFiles(items []movedFile) restoreResult {
 		}
 		var valid []movedFile
 		for _, item := range items[start:end] {
-			if restoredAlready(item) {
+			if item.hookPending || restoredAlready(item) {
 				delete(pending, filepath.Clean(item.path))
+				if item.kind == trashMove && len(item.hooks) > 0 {
+					result.completedHooks = append(result.completedHooks, item.hooks...)
+					item.hookPending = true
+					if err := afterUndoTrashHooks(&item); err != nil {
+						result.failures = append(result.failures, restoreFailure{item, err})
+					} else {
+						result.hooksCompleted++
+					}
+				}
 				continue
 			}
 			err := validateForRestore(item)
@@ -104,13 +121,32 @@ func restoreFiles(items []movedFile) restoreResult {
 		if len(valid) == 0 {
 			continue
 		}
-		batch := systemRestore(valid)
+		batch := sink(valid)
 		for _, item := range batch.items {
 			delete(pending, filepath.Clean(item.path))
 		}
 		result.restored = append(result.restored, batch.restored...)
 		result.items = append(result.items, batch.items...)
 		result.failures = append(result.failures, batch.failures...)
+		for _, item := range batch.items {
+			if item.kind != trashMove || len(item.hooks) == 0 {
+				continue
+			}
+			item.hookPending = true
+			// Native cross-volume restore may have assigned a new identity.
+			item.info = nil
+			for _, file := range batch.restored {
+				if file.path == item.path {
+					item.info, item.entry = file.info, file
+					break
+				}
+			}
+			if err := afterUndoTrashHooks(&item); err != nil {
+				result.failures = append(result.failures, restoreFailure{item, err})
+			} else {
+				result.hooksCompleted++
+			}
+		}
 	}
 	return result
 }
@@ -218,7 +254,18 @@ func (m model) undoLastMove() (tea.Model, tea.Cmd) {
 }
 
 func (m *model) applyRestoreResult(result restoreResult) {
+	if m.treeEnabled() && len(result.restored) > 0 {
+		m.treeDirty = true
+		m.viewRequest = true
+	}
 	m.restoring = false
+	if m.activeOperation == nil {
+		discardCompletedHookStorage(result.items)
+		discardCompletedHookStorage([]movedFile{{hooks: result.completedHooks}})
+		for _, failure := range result.failures {
+			discardCompletedHookStorage([]movedFile{failure.item})
+		}
+	}
 	if len(result.restored) > 0 && m.rows == nil {
 		m.files = append([]fileEntry(nil), m.files...)
 	}
@@ -297,10 +344,22 @@ func (m *model) applyRestoreResult(result restoreResult) {
 	}
 	m.status = fmt.Sprintf(tr("已撤回%s：%s · %s；剩余 %d 步可撤回"), operation, entryCountLabel(len(result.items), containsDirectories(result.restored)), formatBytes(bytes), len(m.undoSteps))
 	m.statusNotice = true
+	if len(result.items) == 0 && result.hooksCompleted > 0 {
+		m.status = fmt.Sprintf(tr("撤回后的 hook 已完成：%d 项"), result.hooksCompleted)
+	}
 	m.statusErr = len(result.failures) > 0
 	if m.statusErr {
 		failure := result.failures[0]
 		m.status = fmt.Sprintf(tr("已恢复 %d 个，失败 %d 个 · %s：%v；u 可重试"), len(result.items), len(result.failures), filepath.Base(failure.item.path), failure.err)
+		hookFailures := 0
+		for _, failure := range result.failures {
+			if failure.item.hookPending {
+				hookFailures++
+			}
+		}
+		if hookFailures > 0 {
+			m.status = fmt.Sprintf(tr("已恢复 %d 项，文件失败 %d 项，恢复 hook 失败 %d 项 · %s：%v；u 可重试"), len(result.items), len(result.failures)-hookFailures, hookFailures, filepath.Base(failure.item.path), failure.err)
+		}
 	}
 }
 

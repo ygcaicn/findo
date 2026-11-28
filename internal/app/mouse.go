@@ -34,10 +34,17 @@ func (m model) handleMouse(event tea.MouseMsg, now time.Time) (tea.Model, tea.Cm
 		if m.searching && m.searchError != nil {
 			return m, nil
 		}
+	case tea.MouseButtonRight:
+		if !m.treeEnabled() {
+			return m, nil
+		}
 	default:
 		return m, nil
 	}
 	if event.Y == fileListTop-1 {
+		if event.Button != tea.MouseButtonLeft {
+			return m, nil
+		}
 		m.lastClick = mouseClick{}
 		if column, ok := m.tableLayout().columnAt(event.X, m.width); ok {
 			m.searching = false
@@ -55,6 +62,10 @@ func (m model) handleMouse(event tea.MouseMsg, now time.Time) (tea.Model, tea.Cm
 	m.userNavigated = true
 	m.cursor = index
 	m.keepVisible()
+	if event.Button == tea.MouseButtonRight {
+		m.enterTree()
+		return m, nil
+	}
 	// Include one cell on either side of the selection circle as a click target.
 	if event.X >= 2 && event.X <= 4 {
 		m.lastClick = mouseClick{}
@@ -66,6 +77,9 @@ func (m model) handleMouse(event tea.MouseMsg, now time.Time) (tea.Model, tea.Cm
 	elapsed := now.Sub(last.at)
 	if last.path == path && last.y == event.Y && event.X >= last.x-1 && event.X <= last.x+1 && elapsed >= 0 && elapsed <= 350*time.Millisecond {
 		m.lastClick = mouseClick{}
+		if m.treeEnabled() && m.enterTree() {
+			return m, nil
+		}
 		return m.togglePreview()
 	}
 	m.lastClick = mouseClick{path: path, x: event.X, y: event.Y, at: now}
@@ -73,6 +87,10 @@ func (m model) handleMouse(event tea.MouseMsg, now time.Time) (tea.Model, tea.Cm
 }
 
 func (m *model) toggleFocusedSelection() {
+	if m.treeEnabled() {
+		m.treeSelection(m.cursor, m.cursor, true)
+		return
+	}
 	if m.rows != nil {
 		if id, ok := m.rowOrder.at(m.cursor); ok {
 			if file, exists := m.focusedFile(); exists {

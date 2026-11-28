@@ -61,14 +61,36 @@ func moveEntrySize(entry fileEntry, info os.FileInfo) (int64, error) {
 }
 
 func moveToTrash(files []fileEntry) trashResult {
+	return moveToTrashWithHooks(files, nil)
+}
+
+func moveToTrashWithHooks(files []fileEntry, hooks *ruleHookEngine) trashResult {
+	return trashFiles(files, hooks, systemTrash)
+}
+
+func trashFiles(files []fileEntry, hooks *ruleHookEngine, sink func([]string) trashResult) trashResult {
 	result := trashResult{sizes: make(map[string]int64)}
 	// Limit argv size and validate each batch immediately before moving it.
-	for start := 0; start < len(files); start += 100 {
+	for start := 0; start < len(files); {
 		end := min(start+100, len(files))
+		// Hooked targets execute individually; ordinary targets retain batching.
+		if len(hooks.records(files[start])) > 0 {
+			end = start + 1
+		} else {
+			for i := start + 1; i < end; i++ {
+				if len(hooks.records(files[i])) > 0 {
+					end = i
+					break
+				}
+			}
+		}
+		candidates := files[start:end]
+		start = end
 		var paths []string
 		sizes := make(map[string]int64)
 		entries := make(map[string]fileEntry)
-		for _, entry := range files[start:end] {
+		undoHooks := make(map[string][]trashHookRecord)
+		for _, entry := range candidates {
 			info, err := validateForMove(entry)
 			if err != nil {
 				result.addFailure(fileFailure{entry.path, err})
@@ -78,6 +100,21 @@ func moveToTrash(files []fileEntry) trashResult {
 			if err != nil {
 				result.addFailure(fileFailure{entry.path, err})
 				continue
+			}
+			if records := hooks.records(entry); len(records) > 0 {
+				entry.size = size
+				undo, err := beforeTrashHooks(context.Background(), entry, records)
+				if err == nil {
+					info, err = validateForMove(entry)
+				}
+				if err == nil {
+					size, err = moveEntrySize(entry, info)
+				}
+				if err != nil {
+					result.failures = append(result.failures, fileFailure{entry.path, hookStorageError(err, undo)})
+					continue
+				}
+				undoHooks[entry.path] = undo
 			}
 			paths = append(paths, entry.path)
 			sizes[entry.path] = size
@@ -97,16 +134,20 @@ func moveToTrash(files []fileEntry) trashResult {
 		if len(valid) == 0 {
 			continue
 		}
-		batch := systemTrash(valid)
+		batch := sink(valid)
 		result.removed = append(result.removed, batch.removed...)
 		for _, path := range batch.removed {
 			result.sizes[path] = sizes[path]
 			if trashPath := batch.trashPaths[path]; trashPath != "" {
 				info, _ := os.Lstat(trashPath)
-				result.items = append(result.items, movedFile{path: path, storedPath: trashPath, size: sizes[path], info: info, entry: entries[path]})
+				result.items = append(result.items, movedFile{path: path, storedPath: trashPath, size: sizes[path], info: info, entry: entries[path], hooks: undoHooks[path]})
 			}
 		}
 		for _, failure := range batch.failures {
+			if records := undoHooks[failure.path]; len(records) > 0 {
+				result.failures = append(result.failures, fileFailure{failure.path, hookStorageError(failure.err, records)})
+				continue
+			}
 			result.addFailure(failure)
 		}
 	}

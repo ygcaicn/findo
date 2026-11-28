@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,8 @@ import (
 )
 
 type rootSpec struct {
+	Prune    string `json:"prune,omitempty"`
+	parent   *rootSpec
 	Mode     string        `json:"mode,omitempty"`
 	Paths    []string      `json:"paths,omitempty"`
 	Resolver *resolverSpec `json:"resolver,omitempty"`
@@ -69,23 +72,26 @@ type projectSpec struct {
 	NameFrom *metadataName `json:"name_from,omitempty"`
 }
 type displaySpec struct {
-	Icon      *string   `json:"icon,omitempty"`
-	Badges    *[]string `json:"badges,omitempty"`
-	Name      *string   `json:"name,omitempty"`
-	Fallback  *string   `json:"fallback,omitempty"`
-	Secondary *string   `json:"secondary,omitempty"`
-	Tip       *string   `json:"tip,omitempty"`
+	translations map[string]ruleDescription
+	Icon         *string   `json:"icon,omitempty"`
+	Badges       *[]string `json:"badges,omitempty"`
+	Name         *string   `json:"name,omitempty"`
+	Fallback     *string   `json:"fallback,omitempty"`
+	Secondary    *string   `json:"secondary,omitempty"`
+	Tip          *string   `json:"tip,omitempty"`
 }
 type classifierSpec struct {
-	Namespace string        `json:"-"`
-	Labels    *[]string     `json:"labels,omitempty"`
-	When      string        `json:"when,omitempty"`
-	Priority  *int          `json:"priority,omitempty"`
-	Category  string        `json:"category,omitempty"`
-	Project   *projectSpec  `json:"project,omitempty"`
-	Resolver  *resolverSpec `json:"resolver,omitempty"`
-	Display   displaySpec   `json:"display,omitempty"`
-	user      bool
+	inlineRule string
+	inlineNode *ruleTreeNode
+	Namespace  string        `json:"-"`
+	Labels     *[]string     `json:"labels,omitempty"`
+	When       string        `json:"when,omitempty"`
+	Priority   *int          `json:"priority,omitempty"`
+	Category   string        `json:"category,omitempty"`
+	Project    *projectSpec  `json:"project,omitempty"`
+	Resolver   *resolverSpec `json:"resolver,omitempty"`
+	Display    displaySpec   `json:"display,omitempty"`
+	user       bool
 }
 type badgeSpec struct {
 	Icon  string `json:"icon"`
@@ -128,6 +134,9 @@ func decodeConfig(data []byte, base string) (configDocument, []appPreset, error)
 	}
 	if _, legacy := decoded.([]any); legacy {
 		presets, err := loadAppPresets(encoded)
+		for i := range presets {
+			presets[i].Hooks.setBase(base)
+		}
 		return document, presets, err
 	}
 	jsonDecoder := json.NewDecoder(bytes.NewReader(encoded))
@@ -153,8 +162,18 @@ func decodeConfig(data []byte, base string) (configDocument, []appPreset, error)
 		if preset.Name == "" {
 			preset.Name = id
 		}
+		if preset.recursive() {
+			if err := normalizeRecursiveRule(&preset, base); err != nil {
+				return document, nil, fmt.Errorf("rule %s: %w", id, err)
+			}
+			presets = append(presets, preset)
+			continue
+		}
 		for index := range preset.Sources {
 			source := &preset.Sources[index]
+			if _, err := parseRootPrune(source.Roots.Prune); err != nil {
+				return document, nil, err
+			}
 			if source.Roots.Mode == "" {
 				source.Roots.Mode = "inherit"
 				if len(source.Roots.Paths) > 0 || source.Roots.Resolver != nil {
@@ -211,6 +230,12 @@ func decodeConfig(data []byte, base string) (configDocument, []appPreset, error)
 		// The JSON round trip validates legacy rules; retain each resolver's
 		// configuration directory, which is runtime state rather than config.
 		for i := range presets {
+			if presets[i].recursive() {
+				if err := normalizeRecursiveRule(&presets[i], base); err != nil {
+					return document, nil, err
+				}
+			}
+			presets[i].Hooks.setBase(base)
 			for j := range presets[i].Sources {
 				if resolver := presets[i].Sources[j].Roots.Resolver; resolver != nil {
 					resolver.base = base
@@ -271,6 +296,10 @@ func loadConfiguration(paths []string) (appConfiguration, error) {
 }
 
 func loadConfigurationWithPacks(paths []string, store rulePackStore, registry rulePackRegistry) (appConfiguration, error) {
+	return loadConfigurationWithPackConsent(paths, store, registry, true)
+}
+
+func loadConfigurationWithPackConsent(paths []string, store rulePackStore, registry rulePackRegistry, requireResolverConsent bool) (appConfiguration, error) {
 	presets, err := loadAppPresets(builtinAppPresets)
 	if err != nil {
 		return appConfiguration{}, err
@@ -290,6 +319,9 @@ func loadConfigurationWithPacks(paths []string, store rulePackStore, registry ru
 	}
 	for _, entry := range installed {
 		source, pack, path := entry.source, entry.pack, entry.path
+		if requireResolverConsent && len(pack.resolvers) > 0 && !source.Current.ResolversTrusted {
+			return result, fmt.Errorf("rule pack %s resolver/hook execution has not been confirmed; reinstall with findo rule add %s", pack.ID, source.URL)
+		}
 		document, extra, err := decodeConfig(pack.Config, filepath.Dir(path))
 		if err != nil {
 			return result, err
@@ -302,6 +334,7 @@ func loadConfigurationWithPacks(paths []string, store rulePackStore, registry ru
 			}
 		}
 		document, extra = namespaceConfiguration(document, extra, pack.ID)
+		bindRuleHookOrigins(extra, ruleHookOrigin{Path: path, SHA256: source.Current.SHA256, Namespace: pack.ID, Remote: true})
 		if err := result.mergeDocument(document, extra, source.ID+"@"+pack.Version); err != nil {
 			return result, err
 		}
@@ -344,6 +377,7 @@ func loadConfigurationWithPacks(paths []string, store rulePackStore, registry ru
 		if err != nil {
 			return err
 		}
+		hookDigest := fmt.Sprintf("%x", sha256.Sum256(data))
 		var header map[string]any
 		_ = yaml.Unmarshal(data, &header)
 		var inherited []string
@@ -413,6 +447,7 @@ func loadConfigurationWithPacks(paths []string, store rulePackStore, registry ru
 			}
 			document, extra = namespaceConfiguration(document, extra, document.Namespace)
 		}
+		bindRuleHookOrigins(extra, ruleHookOrigin{Path: path, SHA256: hookDigest, Namespace: document.Namespace})
 		if err := result.mergeDocument(document, extra, path); err != nil {
 			return err
 		}
@@ -424,6 +459,9 @@ func loadConfigurationWithPacks(paths []string, store rulePackStore, registry ru
 		if err := loadLocal(path, 0); err != nil {
 			return result, err
 		}
+	}
+	if err := expandRecursiveConfiguration(&result); err != nil {
+		return result, err
 	}
 	return result, nil
 }
@@ -497,6 +535,17 @@ func mergeClassifier(original, override classifierSpec) classifierSpec {
 		result.Resolver = original.Resolver
 	}
 	old, next := original.Display, &result.Display
+	localized := map[string]ruleDescription{}
+	for key, overrideValue := range map[string]*string{"name": next.Name, "fallback": next.Fallback, "secondary": next.Secondary, "tip": next.Tip} {
+		source := next.translations
+		if overrideValue == nil {
+			source = old.translations
+		}
+		if text, ok := source[key]; ok {
+			localized[key] = text
+		}
+	}
+	next.translations = localized
 	if next.Icon == nil {
 		next.Icon = old.Icon
 	}

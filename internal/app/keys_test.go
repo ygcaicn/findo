@@ -56,7 +56,7 @@ func TestCountedNavigationCancellationAndInputModes(t *testing.T) {
 		keys []tea.KeyMsg
 	}{
 		{name: "escape", keys: []tea.KeyMsg{runes("100"), {Type: tea.KeyEsc}}},
-		{name: "selection", keys: []tea.KeyMsg{runes("100l")}},
+		{name: "horizontal navigation", keys: []tea.KeyMsg{runes("100l")}},
 		{name: "help", keys: []tea.KeyMsg{runes("100?200"), {Type: tea.KeyEsc}}},
 		{name: "search", keys: []tea.KeyMsg{runes("100/200j"), {Type: tea.KeyEsc}}},
 		{name: "paste", keys: []tea.KeyMsg{runes("100"), {Type: tea.KeyRunes, Runes: []rune("200j"), Paste: true}}},

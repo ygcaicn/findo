@@ -23,7 +23,7 @@ type scanFileResult struct {
 	err  error
 }
 
-func scanQueryFiles(ctx context.Context, root string, node *searchNode, excluded []string, consume func(fileEntry)) scanResult {
+func scanQueryFiles(ctx context.Context, root string, node *searchNode, excluded []string, consume func(fileEntry), pruners ...func(string) bool) scanResult {
 	workers := min(8, max(1, runtime.GOMAXPROCS(0)))
 	jobs := make(chan scanFileJob, 128)
 	results := make(chan scanFileResult, 128)
@@ -76,6 +76,11 @@ func scanQueryFiles(ctx context.Context, root string, node *searchNode, excluded
 				return nil
 			}
 			if entry.IsDir() {
+				for _, prune := range pruners {
+					if prune(path) {
+						return fs.SkipDir
+					}
+				}
 				for _, directory := range excluded {
 					if directory != root && pathWithinDirectory(directory, root) && pathWithinDirectory(path, directory) {
 						return fs.SkipDir
@@ -163,14 +168,16 @@ func cheapFileMatch(node *searchNode, entry searchEntry, paths bool) (bool, bool
 		return !match, true
 	}
 	switch node.token.mode {
-	case "", "match", "re":
+	case "", "match", "imath", "ipath", "path", "re", "regex":
 		if !paths {
 			return true, false
 		}
 		return node.match(entry), true
+	case "name", "iname":
+		return node.match(entry), true
 	case "type":
 		value := strings.ToLower(node.token.value)
-		return value == "f" || value == "file", true
+		return value == "f", true
 	case "rule":
 		binding := node.binding
 		if binding == nil {

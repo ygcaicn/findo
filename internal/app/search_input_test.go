@@ -91,16 +91,6 @@ func TestSearchViewportKeepsCaretVisible(t *testing.T) {
 	}
 }
 
-func TestSimpleSuffixGlobRetainsUnicodeCaseFolding(t *testing.T) {
-	query, err := parseListSearch("match:*.s")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !query.matches(fileEntry{path: "/unicode/name.ſ"}) {
-		t.Fatal("suffix acceleration must retain Unicode simple-fold semantics")
-	}
-}
-
 func TestSearchPastedKeyNamesRemainText(t *testing.T) {
 	for _, text := range []string{"left", "right", "home", "end", "delete", "enter", "ctrl+c"} {
 		m := fixtureModel(t)

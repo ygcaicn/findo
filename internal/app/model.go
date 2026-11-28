@@ -18,6 +18,10 @@ type actionResult struct {
 }
 
 type model struct {
+	treeDirty             bool
+	tree                  *treeNavigator
+	treeRequest           *treeNavigator
+	treeRendering         bool
 	processUsage          processUsage
 	rows                  *sqliteList
 	rowOrder              *rowOrder
@@ -57,6 +61,7 @@ type model struct {
 	pendingFileCommand    tea.Cmd
 	pendingFileGeneration uint64
 	totalBytes            int64
+	totalBytesPartial     bool
 	directoryCount        int
 	visibleDirectoryCount int
 	pathIndex             map[string]int
@@ -103,6 +108,7 @@ type model struct {
 	preview               *previewController
 	previewID             uint64
 	previewPath           string
+	previewEntry          string
 	previewOpen           bool
 	previewMode           string
 	previewProcess        *previewProcess
@@ -134,12 +140,19 @@ func newModel(opts options) model {
 		collectPath: opts.collectPath,
 	}
 	initial.scanProgress = initial.listProgress
+	initial.query = opts.initialQuery
+	if initial.query != "" {
+		initial.filterVisible("")
+	}
 	initial.queryHistory = loadQueryHistory(opts.previewStatePath)
+	if initial.query != "" {
+		initial.rememberQuery()
+	}
 	if err := initial.loadUndoJournals(); err != nil {
 		initial.status, initial.statusErr = err.Error(), true
 	}
 	if opts.index != nil && opts.paged {
-		if preview, files := opts.index.startupPreview(opts); preview != nil {
+		if preview, files := opts.index.startupPreview(opts); preview != nil && (opts.initialQuery == "" || preview.Query == opts.initialQuery) {
 			initial.files, initial.query, initial.sort = files, preview.Query, preview.Sort
 			initial.appliedQuery, initial.appliedSort = preview.Query, preview.Sort
 			initial.rememberQuery()
@@ -179,6 +192,7 @@ func (m model) scanCommand() tea.Cmd {
 
 func (m model) scanCommandLegacy() tea.Cmd {
 	collectPath := m.collectPath
+	m.scanCtx = context.WithValue(m.scanCtx, directorySummaryKey{}, !m.opts.autoRefresh)
 	return func() tea.Msg {
 		if err := m.scanCtx.Err(); err != nil {
 			return scanResult{err: err}
@@ -277,8 +291,18 @@ func (m model) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.generation == m.selectionGeneration {
 			m.rowSelection = msg.selected
 			m.selectionWorking = false
+			if msg.err != nil {
+				m.status, m.statusErr = msg.err.Error(), true
+			}
+			if m.treeEnabled() {
+				m.viewRequest = true
+				return m, m.startPagedView()
+			}
 		}
 		return m, nil
+	case treeViewMsg:
+		cmd := m.acceptTreeView(msg)
+		return m, cmd
 	case pagedViewMsg:
 		return m, m.acceptPagedView(msg)
 	case scanResult:

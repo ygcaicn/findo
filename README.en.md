@@ -104,16 +104,17 @@ findo ~ --index -q 'rule:doc' --auto-refresh
 findo ~/Program --index-root -q 'rule:venv'
 ```
 
-Press `/` to filter scanned items. Queries support implicit AND, `or`, `!`, parentheses, `match:` globs, `re:` regular expressions, `size:`, time predicates, `type:`, `rule:`, and `label:`. Plain terms match full-path substrings. Filtering within the list never expands the scan scope.
+Press `/` to filter scanned items. Queries support implicit AND, `or`, `!`, and parentheses. `name/iname` match names and `path/ipath` match paths, with case-sensitive/insensitive variants; `match/imath` are aliases for `path/ipath`. `regex:` follows system find; `re:` uses Go regular expressions. Plain terms match full-path substrings. `type:` accepts only `f` and `d`, which can be mixed: `findo /Applications -q '(type:d ipath:*.app maxdepth:3) or (type:f iname:*.so)'`. Filtering within the list never expands the scan scope.
 
 Startup queries implicitly add `!Library/CloudStorage` by default. Pass `--include-cloud` to remove this default exclusion, for example `findo ~ --include-cloud -q 'rule:doc'`.
 
 | Key | Action |
 | --- | --- |
 | `j` / `k`, arrows | Navigate; `100j` / `100k` move multiple rows |
-| Space / `l` / Tab | Toggle selection |
+| Space / Tab | Toggle selection |
+| `h` / `l`, `←` / `→` | Go back / enter a group |
 | Shift + arrows / `J` / `K` | Select while moving |
-| `p` / Enter | Toggle native preview |
+| `p` | Toggle preview; Enter opens a group or previews a file |
 | `c` | Move to the collection directory |
 | `d` / Backspace | Move to Trash |
 | `u` | Undo a collection or Trash operation, up to 100 steps |
@@ -142,6 +143,8 @@ findo cleanup ~/Program
 Local files in `~/.config/findo/rules.d/` load automatically. Use `rule:clean@namespace` to select a rule when names collide. See [rule packages, inheritance, and rollback](docs/rule-packages.md) (Chinese).
 
 ## Documentation and contributing
+
+Custom rules: [authoring guide](docs/rule-authoring.md) · [v1 rule specification](docs/rule-spec.md) · [runnable examples](examples/recursive-rules/README.md).
 
 The detailed guides are currently in Chinese: [Usage](docs/usage.md), [rules](docs/rules.md), [indexes](docs/indexes.md), [architecture](docs/architecture.md), [development](docs/development.md), and [release process](docs/releasing.md).
 

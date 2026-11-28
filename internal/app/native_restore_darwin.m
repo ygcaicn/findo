@@ -12,19 +12,26 @@
 // through rename/copy even if a path component is renamed or replaced later.
 static int FCOpenParent(const char *path, char **leaf, BOOL create) {
     if (!path || path[0] != '/') { errno = EINVAL; return -1; }
+    int access = O_RDONLY;
+#ifdef O_SEARCH
+    // Restoring a known Trash URL needs search permission, not permission to
+    // enumerate ~/.Trash. Keep no-follow, pinned descriptors for every parent.
+    // Destination creation retains readable descriptors for directory fsync.
+    if (!create) access = O_SEARCH;
+#endif
     char *copy = strdup(path), *last = strrchr(copy, '/');
     *leaf = strdup(last + 1);
     *last = 0;
-    int fd = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    int fd = open("/", access | O_DIRECTORY | O_CLOEXEC);
     char *state = NULL;
     for (char *part = strtok_r(copy, "/", &state); part && fd >= 0; part = strtok_r(NULL, "/", &state)) {
         if (!strcmp(part, ".") || !strcmp(part, "..")) { close(fd); fd = -1; errno = EINVAL; break; }
-        int next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        int next = openat(fd, part, access | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         if (next < 0 && errno == ENOENT && create) {
             int created = mkdirat(fd, part, 0755);
             if (!created && fsync(fd)) { int saved = errno; close(fd); free(copy); errno = saved; return -1; }
             if (!created || errno == EEXIST)
-                next = openat(fd, part, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+                next = openat(fd, part, access | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
         }
         int saved = errno;
         close(fd); fd = next; errno = saved;

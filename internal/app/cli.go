@@ -19,6 +19,7 @@ import (
 var version = "0.10.1"
 
 type options struct {
+	browseLocation   string
 	autoRefresh      bool
 	paged            bool
 	maxMemory        int64
@@ -40,10 +41,12 @@ type options struct {
 	ruleRoots        []scanTarget
 	directories      bool
 	query            string
+	initialQuery     string
 	plan             *queryPlan
 	catalog          *ruleCatalog
 	explain          bool
 	presentation     *presentationEngine
+	hooks            *ruleHookEngine
 	icons            string
 	configFiles      []string
 }
@@ -103,7 +106,7 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 		fmt.Fprintln(out, tr("正则、目录汇总大小等由补充判断保证与列表搜索一致。"))
 		fmt.Fprintln(out, tr("已移除 --rule、--include、--exclude、--type 和 -x；使用 query 或原生 find。"))
 		fmt.Fprintln(out, tr("默认递归扫描当前目录，按大小从大到小排列。"))
-		fmt.Fprintln(out, tr("空格/l 选中 · p 预览 · c 收集 · d 删除 · u 撤回 · x 打开 · / 搜索 · ? 帮助"))
+		fmt.Fprintln(out, tr("空格选中 · h/l 层级 · p 预览 · c 收集 · d 删除 · u 撤回 · / 搜索 · ? 帮助"))
 		fmt.Fprintln(out)
 		flags.PrintDefaults()
 	}
@@ -176,26 +179,68 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 			expression = "(" + expression + ") !Library/CloudStorage"
 		}
 	}
-	plan, err := newQueryPlan(expression, catalog, native)
+	native, nativeFilter, err := deferNativeSizes(native)
 	if err != nil {
 		return options{}, false, err
 	}
+	originalPlan, err := newQueryPlan(expression, catalog, native)
+	if err != nil {
+		return options{}, false, err
+	}
+	initialQuery := nativeFilter
+	if queryNeedsDirectorySize(originalPlan.node) {
+		parsed, err := parseSearchWithRules(expression, catalog, true)
+		if err != nil {
+			return options{}, false, err
+		}
+		candidate, residual := splitSizeFilter(parsed.node)
+		expression, err = formatFilterQuery(candidate, nil)
+		if err != nil {
+			return options{}, false, err
+		}
+		filter, err := formatFilterQuery(residual, nil)
+		if err != nil {
+			return options{}, false, err
+		}
+		if filter != "" {
+			if initialQuery == "" {
+				initialQuery = filter
+			} else {
+				initialQuery = "(" + initialQuery + ") (" + filter + ")"
+			}
+		}
+	}
+	if initialQuery != "" {
+		if _, err := parseSearchWithRules(initialQuery, catalog, true); err != nil {
+			return options{}, false, err
+		}
+	}
+	plan := originalPlan
+	if expression != originalPlan.query {
+		plan, err = newQueryPlan(expression, catalog, native)
+		if err != nil {
+			return options{}, false, err
+		}
+	}
 	plan.presentation = presenter
+	plan.keepChildren = initialQuery != "" || plan.tree != nil
+	plan.forceDirectories = initialQuery != "" && queryHasType(originalPlan.node) && queryCouldMatchDirectory(originalPlan.node)
+	native = plan.native
 	if plan.needsRoots() {
 		if len(inputRoots) == 0 && len(loadedRoots) > 0 {
 			plan.roots = loadedRoots
 		} else {
-			plan.roots, err = parseScanRoots(inputRoots, native.active())
+			plan.roots, err = parseScanRoots(inputRoots, native.active() || queryUsesFindPaths(plan.node))
 		}
 		if err != nil {
 			return options{}, false, err
 		}
 	}
-	opts := options{presentation: presenter, icons: iconMode, configFiles: configuration.Files, find: native, query: expression, plan: plan, catalog: catalog, explain: explain, startedAt: startedAt, ruleRoots: plan.roots}
+	opts := options{presentation: presenter, hooks: newRuleHookEngine(configuration), icons: iconMode, configFiles: configuration.Files, find: native, query: expression, initialQuery: initialQuery, plan: plan, catalog: catalog, explain: explain, startedAt: startedAt, ruleRoots: plan.roots}
 	opts.indexKind = kind
 	opts.maxMemory = maximumMemory
 	opts.autoRefresh = autoRefresh
-	parsed, _ := parseListSearchWithRules(expression, catalog)
+	parsed, _ := parseSearchWithRules(expression, catalog, true)
 	opts.apps = referencedRules(parsed.node)
 	loadedIndex := len(indexRequests) > 0
 	for _, request := range indexRequests {
@@ -205,7 +250,7 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 		// Explicit .fo roots define the boundary. Discover rule projects against
 		// the loaded inventory in the background, after the cached first screen.
 		opts.targets = append([]scanTarget(nil), loadedRoots...)
-		opts.directories = native.includesDirectories() || queryHasType(plan.node) && queryCouldMatchDirectory(plan.node)
+		opts.directories = plan.forceDirectories || native.includesDirectories() || queryHasType(plan.node) && queryCouldMatchDirectory(plan.node)
 		for _, binding := range positiveBindings(plan.node) {
 			opts.directories = opts.directories || binding.rule.Entry == "directory" || binding.guard && binding.guardKind == "directory"
 		}
@@ -299,6 +344,9 @@ func canonicalDirectory(root string) (string, error) {
 }
 
 func (opts options) scanLocation() string {
+	if opts.browseLocation != "" {
+		return opts.browseLocation
+	}
 	var roots []string
 	seen := map[string]bool{}
 	for _, target := range opts.targets {
@@ -335,6 +383,9 @@ func Run(args []string, out io.Writer) error {
 		return err
 	}
 	if opts.explain {
+		if opts.initialQuery != "" {
+			fmt.Fprintf(out, tr("初始列表过滤：%s（清除 / 搜索可查看全部候选项）\n"), opts.initialQuery)
+		}
 		if len(opts.indexRequests) > 0 {
 			for _, request := range opts.indexRequests {
 				fmt.Fprintf(out, "index: %s\n", request.path)

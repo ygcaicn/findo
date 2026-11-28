@@ -50,8 +50,10 @@ func TestListSearchExpressions(t *testing.T) {
 		{"!node_modules !.pnpm-store", "/project/.pnpm-store/pkg/image.png", false},
 		{"!node_modules !.pnpm-store", "/project/photos/image.png", true},
 		{"报告 最终", "/文档/最终报告.pdf", true},
-		{"match:*/log/*.txt", "/project/log/a/b/c.TXT", true},
-		{"match:*.pdf", "/docs/report.PDF", true},
+		{"match:*/log/*.txt", "/project/log/a/b/c.TXT", false},
+		{"match:*.pdf", "/docs/report.PDF", false},
+		{"imath:*/log/*.txt", "/project/log/a/b/c.TXT", true},
+		{"imath:*.pdf", "/docs/report.PDF", true},
 		{"match:.pdf", "/docs/report.pdf", false},
 		{"match:*/file?.[pt][dn][fg]", "/docs/file1.pdf", true},
 		{"match:*/file?.[pt][dn][fg]", "/docs/file12.pdf", false},
@@ -120,7 +122,7 @@ func TestListSearchInvalidExpressions(t *testing.T) {
 	for _, expression := range []string{
 		"!", "or", "or .pdf", ".pdf or", ".pdf or or .mp4", "(", "()", ")", "(.pdf", ".pdf)",
 		`"unfinished`, `match:"unfinished`, `re:'unfinished`, `""`, "re:", "match:", `re:[`, `re:(abc`,
-		`re:*`, `re:(?=abc)`, `match:[]`, `match:[!]`, `match:[z-a]`, `match:[abc`, `word\`, `re:\`,
+		`re:*`, `re:(?=abc)`, `word\`, `re:\`,
 		strings.Repeat("!", 65) + ".pdf", strings.Repeat("(", 65) + ".pdf" + strings.Repeat(")", 65),
 		strings.Repeat(".pdf ", 513), strings.Repeat("字", 8193),
 	} {
@@ -135,7 +137,7 @@ func TestListSearchInvalidExpressions(t *testing.T) {
 
 func TestListSearchHiddenSelectionsAndEscape(t *testing.T) {
 	m := fixtureModel(t)
-	m = press(m, runes("Gl/!tiny"))
+	m = press(m, runes("G /!tiny"))
 	m = press(m, tea.KeyMsg{Type: tea.KeyEnter})
 	if !strings.Contains(ansi.Strip(m.View()), "含隐藏 1") || len(m.selected) != 1 {
 		t.Fatal("filtering must preserve selections")

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -32,11 +33,13 @@ type rulePack struct {
 	Version         string          `json:"version"`
 	MinFindoVersion string          `json:"min_findo_version"`
 	Config          json.RawMessage `json:"config"`
+	resolvers       []rulePackResolver
 }
 type rulePackRevision struct {
-	Version     string    `json:"version"`
-	SHA256      string    `json:"sha256"`
-	InstalledAt time.Time `json:"installed_at"`
+	Version          string    `json:"version"`
+	SHA256           string    `json:"sha256"`
+	InstalledAt      time.Time `json:"installed_at"`
+	ResolversTrusted bool      `json:"resolvers_trusted,omitempty"` // All executable declarations in this snapshot, including hooks.
 }
 type rulePackSource struct {
 	Trusted   bool               `json:"trusted"`
@@ -177,8 +180,23 @@ func decodeRulePack(data []byte) (rulePack, error) {
 	if err := json.Unmarshal(pack.Config, &original); err != nil {
 		return pack, err
 	}
-	for _, preset := range original.Rules {
+	var rawPresets []appPreset
+	for id, preset := range original.Rules {
+		preset.ID = id
+		rawPresets = append(rawPresets, preset)
+	}
+	for _, preset := range flattenedDefinitions(rawPresets) {
+		if preset.Roots != nil && preset.Roots.Resolver == nil {
+			for _, path := range preset.Roots.Paths {
+				if !filepath.IsAbs(path) && !strings.HasPrefix(path, "~/") && path != "~" {
+					return pack, fmt.Errorf("rule pack root paths must be absolute or use ~")
+				}
+			}
+		}
 		for _, source := range preset.Sources {
+			if source.Roots.Resolver != nil {
+				continue // Resolver paths are relative suffixes, validated by decodeConfig.
+			}
 			for _, path := range source.Roots.Paths {
 				if !filepath.IsAbs(path) && !strings.HasPrefix(path, "~/") && path != "~" {
 					return pack, fmt.Errorf("rule pack source paths must be absolute or use ~")
@@ -196,11 +214,30 @@ func decodeRulePack(data []byte) (rulePack, error) {
 	if document.Namespace != "" && document.Namespace != pack.ID {
 		return pack, fmt.Errorf("config namespace differs from package namespace")
 	}
-	// Downloaded packs are self-contained data. Executable resolvers remain local configuration.
-	for _, preset := range presets {
-		for _, source := range preset.Sources {
+	for _, preset := range flattenedDefinitions(presets) {
+		if preset.Roots != nil && preset.Roots.Resolver != nil {
+			pack.resolvers = append(pack.resolvers, rulePackResolver{owner: fmt.Sprintf("rule:%s@%s roots", preset.ID, pack.ID), spec: *preset.Roots.Resolver})
+		}
+		if preset.Resolver != nil {
+			pack.resolvers = append(pack.resolvers, rulePackResolver{owner: fmt.Sprintf("rule:%s@%s select", preset.ID, pack.ID), spec: *preset.Resolver})
+		}
+		for _, hook := range []struct {
+			name string
+			spec *resolverSpec
+		}{{"before_trash", preset.Hooks.BeforeTrash}, {"after_undo_trash", preset.Hooks.AfterUndoTrash}} {
+			if hook.spec != nil {
+				pack.resolvers = append(pack.resolvers, rulePackResolver{
+					owner: fmt.Sprintf("rule:%s@%s hooks.%s", preset.ID, pack.ID, hook.name), spec: *hook.spec,
+				})
+			}
+		}
+		for index, source := range preset.Sources {
 			if source.Roots.Resolver != nil {
-				return pack, fmt.Errorf("downloaded rule packs cannot contain resolvers")
+				pack.resolvers = append(pack.resolvers, rulePackResolver{
+					owner: fmt.Sprintf("rule:%s@%s sources[%d].roots", preset.ID, pack.ID, index),
+					spec:  *source.Roots.Resolver,
+				})
+				continue
 			}
 			for _, path := range source.Roots.Paths {
 				if !filepath.IsAbs(path) && !strings.HasPrefix(path, "~/") && path != "~" {
@@ -209,9 +246,18 @@ func decodeRulePack(data []byte) (rulePack, error) {
 			}
 		}
 	}
-	for _, classifier := range document.Classifiers {
+	var classifierIDs []string
+	for id := range document.Classifiers {
+		classifierIDs = append(classifierIDs, id)
+	}
+	sort.Strings(classifierIDs)
+	for _, id := range classifierIDs {
+		classifier := document.Classifiers[id]
 		if classifier.Resolver != nil {
-			return pack, fmt.Errorf("downloaded rule packs cannot contain resolvers")
+			pack.resolvers = append(pack.resolvers, rulePackResolver{
+				owner: fmt.Sprintf("classifier:%s@%s", id, pack.ID),
+				spec:  *classifier.Resolver,
+			})
 		}
 	}
 	return pack, nil
@@ -315,8 +361,12 @@ func atomicRulePackWrite(path string, data []byte) error {
 	return os.Rename(file.Name(), path)
 }
 func (store rulePackStore) validateRegistry(registry rulePackRegistry) error {
+	return store.validateRegistryWithConsent(registry, false)
+}
+func (store rulePackStore) validateRegistryWithConsent(registry rulePackRegistry, requireResolverConsent bool) error {
 	// Compile the complete candidate configuration before switching any active revision.
-	configuration, err := loadConfigurationWithPacks(nil, store, registry)
+	// Validation never resolves roots or metadata, so it may inspect pending code.
+	configuration, err := loadConfigurationWithPackConsent(nil, store, registry, requireResolverConsent)
 	if err != nil {
 		return err
 	}
@@ -330,7 +380,7 @@ func (store rulePackStore) validateRegistry(registry rulePackRegistry) error {
 	return nil
 }
 func (store rulePackStore) saveRegistry(registry rulePackRegistry) error {
-	if err := store.validateRegistry(registry); err != nil {
+	if err := store.validateRegistryWithConsent(registry, true); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(registry, "", "  ")

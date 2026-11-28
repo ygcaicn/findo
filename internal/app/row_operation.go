@@ -11,6 +11,9 @@ import (
 )
 
 type rowOperation struct {
+	treeMode         bool
+	treeGroup        string
+	hooks            *ruleHookEngine
 	store            *sqliteList
 	selection        *rowSelection
 	focused          *fileEntry
@@ -46,6 +49,9 @@ func (op *rowOperation) command() tea.Cmd {
 		defer close(op.messages)
 		var operationErr error
 		send := func(msg rowOperationMsg) { msg.operation = op; op.messages <- msg }
+		if op.treeMode && op.restore == nil && op.treeGroup != "" {
+			operationErr = op.store.tree.members(context.Background(), op.treeGroup, func(id uint32, _ int64) bool { op.selection.set(id, true); return true })
+		}
 		if op.restore != nil {
 			var blocked []string
 			readErr := op.restore.batches(func(items []movedFile) {
@@ -67,11 +73,12 @@ func (op *rowOperation) command() tea.Cmd {
 				}
 				batch := restoreFiles(ready)
 				result.items, result.restored = batch.items, batch.restored
+				result.hooksCompleted, result.completedHooks = batch.hooksCompleted, batch.completedHooks
 				result.failures = append(result.failures, batch.failures...)
 				var retry []movedFile
 				for _, failure := range result.failures {
 					retry = append(retry, failure.item)
-					if failure.item.info != nil && failure.item.info.IsDir() {
+					if !failure.item.hookPending && failure.item.info != nil && failure.item.info.IsDir() {
 						blocked = append(blocked, filepath.Clean(failure.item.path))
 					}
 				}
@@ -88,7 +95,7 @@ func (op *rowOperation) command() tea.Cmd {
 				operationErr = errors.Join(operationErr, err)
 			}
 			if readErr == nil && operationErr == nil {
-				op.restore.close()
+				op.restore.closeCompletedHookStorage()
 			} else {
 				op.retainRestore = true
 			}
@@ -109,7 +116,7 @@ func (op *rowOperation) command() tea.Cmd {
 					}
 					send(rowOperationMsg{collect: &result})
 				} else {
-					result := moveToTrash(batch)
+					result := moveToTrashWithHooks(batch, op.hooks)
 					if err := op.journal.append(result.items); err != nil {
 						operationErr = err
 						op.unrecorded = append(op.unrecorded, result.items...)
@@ -121,6 +128,15 @@ func (op *rowOperation) command() tea.Cmd {
 			consume := func(file fileEntry) {
 				if operationErr != nil {
 					return
+				}
+				if op.treeMode {
+					var allowed int
+					if err := op.store.db.QueryRow(`SELECT 1 FROM tree_members WHERE key='' AND entry_id=(SELECT id FROM entries WHERE path=?)`, file.path).Scan(&allowed); err != nil {
+						return
+					}
+					if selectedParentDirectory(op.store, op.selection, file.path) {
+						return
+					}
 				}
 				batch = append(batch, file)
 				if len(batch) == 32 {
@@ -161,11 +177,21 @@ func (m *model) beginRowOperation(kind moveKind, restore *undoJournal) tea.Cmd {
 		m.status, m.statusErr = err.Error(), true
 		return nil
 	}
-	op := &rowOperation{store: m.rows, selection: m.rowSelection.clone(), kind: kind, destination: m.collectPath, started: m.opts.startedAt, journal: journal, restore: restore, messages: make(chan rowOperationMsg, 1)}
+	op := &rowOperation{hooks: m.opts.hooks, store: m.rows, selection: m.rowSelection.clone(), kind: kind, destination: m.collectPath, started: m.opts.startedAt, journal: journal, restore: restore, messages: make(chan rowOperationMsg, 1)}
+	op.treeMode = m.treeEnabled()
 	if restore == nil {
 		if m.selectionCount() == 0 {
 			if file, ok := m.focusedFile(); ok {
-				op.focused = &file
+				if file.groupKey != "" && file.covered == 0 {
+					journal.close()
+					m.status, m.statusErr = tr("组内没有可操作条目"), false
+					return nil
+				}
+				if file.groupKey != "" {
+					op.treeGroup = file.groupKey
+				} else {
+					op.focused = &file
+				}
 			} else {
 				journal.close()
 				return nil
@@ -198,6 +224,9 @@ func (m *model) acceptRowOperation(msg rowOperationMsg) tea.Cmd {
 		}
 		if msg.err != nil {
 			m.status, m.statusErr = fmt.Sprintf(tr("文件操作记录失败：%v"), msg.err), true
+		}
+		if m.treeEnabled() {
+			m.viewRequest = true
 		}
 		return tea.Batch(m.saveStartupPreview(), m.startLiveRefresh(), m.startPagedView())
 	}

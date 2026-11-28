@@ -111,6 +111,8 @@ static NSString *FCListKey(NSEvent *event) {
         return @"j";
     case 40:
         return @"k";
+    case 4:
+        return @"h";
     case 37:
         return @"l";
     case 2:
@@ -540,7 +542,7 @@ static NSString *FCSelectingKey(NSString *key) {
         // delete files or keep toggling selection after a single key press.
         BOOL navigation =
             selectingKey != nil || [@[
-                @"j", @"k", @"up", @"down", @"left", @"right", @"pgup", @"pgdown", @"home", @"end", @"g", @"G"
+                @"h", @"j", @"k", @"l", @"up", @"down", @"left", @"right", @"pgup", @"pgdown", @"home", @"end", @"g", @"G"
             ] containsObject:key];
         if (event.isARepeat && !navigation)
             return YES;

@@ -29,7 +29,7 @@ func (store rulePackStore) runCommand(ctx context.Context, args []string, out io
 	}
 	flags := pflag.NewFlagSet("findo rule", pflag.ContinueOnError)
 	flags.SetOutput(out)
-	var help, unpin, ifMissing, trust bool
+	var help, unpin, ifMissing, trust, trustResolvers bool
 	var lang, seedFile string
 	var ruleFiles []string
 	flags.BoolVarP(&help, "help", "h", false, tr("显示帮助"))
@@ -39,6 +39,7 @@ func (store rulePackStore) runCommand(ctx context.Context, args []string, out io
 	flags.BoolVar(&unpin, "unpin", false, tr("解除版本固定并更新"))
 	flags.StringArrayVar(&ruleFiles, "rules-file", nil, tr("加载 YAML/JSON 规则和展示配置，可重复；默认读取 ~/.config/findo/rules.yaml"))
 	flags.BoolVar(&trust, "trust", false, tr("已审阅并信任新来源；自动化时跳过交互确认"))
+	flags.BoolVar(&trustResolvers, "trust-resolvers", false, tr("已审阅并允许规则包执行 resolver/hook；需同时指定 --trust"))
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -64,7 +65,7 @@ func (store rulePackStore) runCommand(ctx context.Context, args []string, out io
 		valid = len(parameters) == 2
 	}
 	officialSeedUpdate := action == "update" && len(parameters) == 1 && (parameters[0] == "official" || parameters[0] == officialRulePackURL)
-	if !valid || seedFile != "" && action != "add" && !officialSeedUpdate || ifMissing && (action != "add" || seedFile == "") || unpin && action != "update" || trust && action != "add" && action != "update" || len(ruleFiles) > 0 && action != "list" {
+	if !valid || seedFile != "" && action != "add" && !officialSeedUpdate || ifMissing && (action != "add" || seedFile == "") || unpin && action != "update" || trust && action != "add" && action != "update" || trustResolvers && !trust || len(ruleFiles) > 0 && action != "list" {
 		return fmt.Errorf("invalid arguments; use findo rule --help")
 	}
 	if action == "list" {
@@ -270,7 +271,7 @@ func (store rulePackStore) runCommand(ctx context.Context, args []string, out io
 	if err := store.validateRegistry(registry); err != nil {
 		return fmt.Errorf("rule change rejected; active rules preserved: %w", err)
 	}
-	if err := store.confirmTrust(&registry, out, trust); err != nil {
+	if err := store.confirmTrust(&registry, out, trust, trustResolvers); err != nil {
 		return err
 	}
 	if err := store.saveRegistry(registry); err != nil {
@@ -312,7 +313,17 @@ func (store rulePackStore) list(out io.Writer, ruleFiles ...string) error {
 		}
 	}
 	for _, preset := range configuration.Presets {
+		if preset.treeOwn {
+			continue
+		}
 		origin := configuration.RuleOrigins[preset.ID]
+		if preset.treeNode != nil {
+			view := preset.treeNode.Spec
+			view.ID = preset.ID
+			view.Children = nil
+			view.treeDefinition = true
+			preset = view
+		}
 		if _, exists := groups[origin]; !exists {
 			order = append(order, origin)
 		}

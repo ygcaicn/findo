@@ -3,23 +3,28 @@ package app
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 )
 
 type findQuery struct {
-	refresh        []refreshScope
-	descend        []string
-	omitNativeType bool
-	directories    bool
-	deferCollapse  bool
-	flags          []string
-	expression     []string
+	previewDirectory func(fileEntry, int, string)
+	previewReady     func() error
+	refresh          []refreshScope
+	descend          []string
+	omitNativeType   bool
+	directories      bool
+	deferCollapse    bool
+	trackDepth       bool
+	flags            []string
+	expression       []string
 }
 
 func (q findQuery) active() bool { return len(q.flags)+len(q.expression) > 0 }
@@ -47,7 +52,7 @@ func (q findQuery) includesDirectories() bool {
 			negated = false
 			continue
 		}
-		if arg == "-type" && index+1 < len(q.expression) && q.expression[index+1] == "d" && groups[len(groups)-1] == negated {
+		if (arg == "-type" || arg == "-t") && index+1 < len(q.expression) && q.expression[index+1] == "d" && groups[len(groups)-1] == negated {
 			return true
 		}
 		if findNeedsValue(arg) {
@@ -119,6 +124,9 @@ func splitFindArgs(args []string) ([]string, findQuery, error) {
 				return nil, query, fmt.Errorf(tr("%s 需要一个参数"), arg)
 			}
 			i++
+			if (arg == "-type" || arg == "-t") && args[i] != "f" && args[i] != "d" {
+				return nil, query, fmt.Errorf("%s", tr("类型只支持 f（普通文件）或 d（目录）"))
+			}
 			if arg == "-f" {
 				roots = append(roots, args[i])
 			} else {
@@ -269,7 +277,7 @@ func (output *findErrorOutput) Write(data []byte) (int, error) {
 func scanWithFind(ctx context.Context, root string, query findQuery, filter fileMatcher) scanResult {
 	return streamWithFind(ctx, root, query, filter, nil)
 }
-func streamWithFind(ctx context.Context, root string, query findQuery, filter fileMatcher, consume func(fileEntry)) scanResult {
+func streamWithFind(ctx context.Context, root string, query findQuery, filter fileMatcher, consume func(fileEntry, int, string)) scanResult {
 	var result scanResult
 	if err := ctx.Err(); err != nil {
 		result.err = err
@@ -301,15 +309,22 @@ func streamWithFind(ctx context.Context, root string, query findQuery, filter fi
 		result.err = err
 		return result
 	}
-	emit := func(file fileEntry) {
+	emit := func(file fileEntry, depth int, findPath string) {
 		result.bytes += file.size
 		if consume != nil {
-			consume(file)
+			consume(file, depth, findPath)
 		} else {
 			result.files = append(result.files, file)
 		}
 	}
 	reader := bufio.NewReader(stdout)
+	absoluteRoot, _ := filepath.Abs(root)
+	type pendingDirectory struct {
+		path     string
+		depth    int
+		findPath string
+	}
+	var pendingDirectories []pendingDirectory
 	for {
 		if err := ctx.Err(); err != nil {
 			result.err = err
@@ -323,6 +338,7 @@ func streamWithFind(ctx context.Context, root string, query findQuery, filter fi
 			break
 		}
 		path = strings.TrimSuffix(path, "\x00")
+		findPath := path
 		if !filter.matches(filepath.Base(path)) {
 			continue
 		}
@@ -342,6 +358,10 @@ func streamWithFind(ctx context.Context, root string, query findQuery, filter fi
 		if !info.Mode().IsRegular() && !(includeDirectories && info.IsDir()) {
 			continue
 		}
+		depth := -1
+		if query.trackDepth || info.IsDir() && query.previewDirectory != nil {
+			depth = relativeScanDepth(absoluteRoot, path)
+		}
 		if includeDirectories {
 			parent := filepath.Dir(path)
 			resolved, known := resolvedParents[parent]
@@ -356,22 +376,57 @@ func streamWithFind(ctx context.Context, root string, query findQuery, filter fi
 			path = filepath.Join(resolved, filepath.Base(path))
 		}
 		if info.IsDir() {
+			if query.previewDirectory != nil {
+				entry, err := directoryEntryMetadata(ctx, path, directoryTarget)
+				if err != nil {
+					result.recordSkip(err)
+					continue
+				}
+				query.previewDirectory(entry, depth, findPath)
+				pendingDirectories = append(pendingDirectories, pendingDirectory{path, depth, findPath})
+				continue
+			}
 			entry, err := directoryEntry(ctx, path, directoryTarget)
 			if err != nil {
 				result.recordSkip(err)
 				continue
 			}
-			emit(entry)
+			emit(entry, depth, findPath)
 			continue
 		}
 		if !info.Mode().IsRegular() {
 			continue
 		}
 		info = compactFileInfo(info, filepath.Base(path))
-		emit(fileEntry{path: path, name: info.Name(), size: info.Size(), modified: info.ModTime(), info: info})
+		emit(fileEntry{path: path, name: info.Name(), size: info.Size(), modified: info.ModTime(), info: info}, depth, findPath)
 	}
 	if err := command.Wait(); err != nil {
 		result.err = fmt.Errorf(tr("find 查询未完成：%w"), commandError(err, stderr.data))
+	}
+	if ctx.Err() != nil {
+		result.err = ctx.Err()
+	}
+	if len(pendingDirectories) > 0 && ctx.Err() == nil {
+		var previewErr error
+		if query.previewReady != nil {
+			previewErr = query.previewReady()
+			result.err = errors.Join(result.err, previewErr)
+		}
+		// Measure children first, so a large root cannot delay all size updates.
+		sort.SliceStable(pendingDirectories, func(i, j int) bool {
+			return pendingDirectories[i].depth > pendingDirectories[j].depth
+		})
+		for _, pending := range pendingDirectories {
+			if ctx.Err() != nil || previewErr != nil {
+				break
+			}
+			entry, err := directoryEntry(ctx, pending.path, directoryTarget)
+			if err != nil {
+				result.recordSkip(err)
+				continue
+			}
+			emit(entry, pending.depth, pending.findPath)
+		}
 	}
 	if ctx.Err() != nil {
 		result.err = ctx.Err()

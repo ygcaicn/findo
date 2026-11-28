@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -88,18 +89,27 @@ func (plan *queryPlan) scanIndexed(ctx context.Context, changes *fileChanges, ex
 	ctx = context.WithValue(ctx, indexInventoryKey{}, inventory)
 	ctx = context.WithValue(ctx, directoryMeasurementKey{}, &directoryMeasurements{roots: session.trees})
 	plan.resolution = newRootResolution(ctx)
+	tasks, err := plan.resolve()
+	if err != nil {
+		return scanResult{err: err}
+	}
 	annotations, err := newRuleAnnotations(plan.catalog, plan.roots, plan)
 	if err != nil {
 		return scanResult{err: err}
 	}
 	annotations.inventory = inventory
+	treeSession, err := newTreeSession(plan, annotations)
+	if err != nil {
+		return scanResult{err: err}
+	}
 	var presentation *presentationSession
 	if plan.presentation != nil {
 		presentation = plan.presentation.session()
 	}
 	node := searchGroup(searchOr, plan.branches...)
+	findPaths := queryUsesFindPaths(node)
 	labels := queryUsesLabels(node, plan.catalog)
-	directories := plan.native.includesDirectories() || queryHasType(node) && queryCouldMatchDirectory(node)
+	directories := plan.forceDirectories || plan.native.includesDirectories() || queryHasType(node) && queryCouldMatchDirectory(node)
 	for _, binding := range positiveBindings(node) {
 		directories = directories || binding.rule.Entry == "directory" || binding.guard && binding.guardKind == "directory"
 	}
@@ -122,9 +132,31 @@ func (plan *queryPlan) scanIndexed(ctx context.Context, changes *fileChanges, ex
 	prioritize := len(priorities) > 0 && !hasNative
 	priorityDone := map[string]bool{}
 	var traversals []func()
-	for _, root := range plan.roots {
-		lexicalRoot := root.root
+	scans := []queryScan{}
+	pruned := false
+	for _, task := range tasks {
+		pruned = pruned || task.target.prune != nil
+	}
+	if pruned {
+		scans = tasks
+		seen = map[string]bool{}
+		prioritize = false
+	} else {
+		for _, root := range plan.roots {
+			scans = append(scans, queryScan{target: root, node: node})
+		}
+	}
+	for _, scan := range scans {
+		root, node := scan.target, scan.node
+		_, queryMaximum := queryDepthRange(node)
+		lexicalRoot := root.findRoot
+		if lexicalRoot == "" {
+			lexicalRoot = root.root
+		}
 		for _, original := range plan.indexNativeRoots {
+			if pruned {
+				break
+			}
 			if original.root == root.root {
 				lexicalRoot = original.findRoot
 				break
@@ -156,31 +188,27 @@ func (plan *queryPlan) scanIndexed(ctx context.Context, changes *fileChanges, ex
 			if !priorityPhase && priorityDone[path] {
 				return
 			}
-			if item == nil || ctx.Err() != nil || cachedNative && native.maximum >= 0 && depth > native.maximum {
+			if item == nil || ctx.Err() != nil || root.prunesPath(path) || cachedNative && native.maximum >= 0 && depth > native.maximum || queryMaximum >= 0 && int64(depth) > queryMaximum {
 				return
 			}
 			file := fileEntry{path: path, name: item.info.Name(), size: item.info.Size(), modified: item.info.ModTime(), info: item.info}
-			match, prune := true, false
+			lexical := path
+			if hasNative || findPaths {
+				lexical = queryFindPath(path, root.root, lexicalRoot)
+			}
+			match, prune := true, item.info.IsDir() && root.prunesDirectory(path)
 			if hasNative {
 				match = allowed[path]
 				if cachedNative {
-					lexical := path
-					if lexicalRoot != root.root {
-						relative, _ := filepath.Rel(root.root, path)
-						lexical = lexicalRoot
-						if relative != "." {
-							lexical = strings.TrimRight(lexicalRoot, "/") + "/" + relative
-						}
-					}
 					nativeEntry.file, nativeEntry.path, nativeEntry.node, nativeEntry.depth, nativeEntry.prune = file, lexical, item, depth, false
 					match = depth >= native.minimum && native.predicate(nativeEntry)
-					prune = nativeEntry.prune
+					prune = prune || nativeEntry.prune
 				}
 			}
 			if match && !seen[path] && (item.info.Mode().IsRegular() || directories && item.info.IsDir()) {
 				if item.info.Mode().IsRegular() && node != nil {
 					file.foldedName, file.foldedPath = strings.ToLower(file.name), strings.ToLower(path)
-					if necessary, _ := cheapFileMatch(node, searchEntry{full: path, folded: file.foldedPath, file: file, now: now}, true); !necessary {
+					if necessary, _ := cheapFileMatch(node, searchEntry{full: path, folded: file.foldedPath, file: file, now: now, findPath: lexical}, true); !necessary {
 						return
 					}
 				}
@@ -193,16 +221,21 @@ func (plan *queryPlan) scanIndexed(ctx context.Context, changes *fileChanges, ex
 					}
 				}
 				annotations.apply(&file, now)
-				if labels && presentation != nil {
+				if treeSession != nil {
+					if err := treeSession.classify(ctx, &file, now, annotations, presentation); err != nil {
+						result.err = errors.Join(result.err, err)
+						return
+					}
+				} else if labels && presentation != nil {
 					presentation.apply(ctx, &file, now)
 					annotations.refreshLabels(&file, now)
 				}
-				if node.matches(searchEntry{full: path, folded: file.foldedPath, file: file, now: now}) {
-					if seen != nil {
-						seen[path] = true
-					}
+				if node.matches(searchEntry{full: path, folded: file.foldedPath, file: file, now: now, depth: depth, findPath: lexical}) {
 					if presentation != nil && !file.presentation.ready {
 						presentation.apply(ctx, &file, now)
+					}
+					if seen != nil {
+						seen[path] = true
 					}
 					if sink != nil {
 						sink.append(file)
@@ -230,7 +263,7 @@ func (plan *queryPlan) scanIndexed(ctx context.Context, changes *fileChanges, ex
 				if item == nil || !item.info.Mode().IsRegular() {
 					continue
 				}
-				visit(path, item, 0)
+				visit(path, item, relativeScanDepth(root.root, path))
 				priorityDone[path] = true
 			}
 			priorityPhase = false
@@ -249,13 +282,15 @@ func (plan *queryPlan) scanIndexed(ctx context.Context, changes *fileChanges, ex
 	}
 	result.files = entries.finish()
 	if sink != nil {
-		result.err = sink.err
+		result.err = errors.Join(result.err, sink.err)
 		return result
 	}
 	for _, directory := range excluded {
 		result = omitCollectedFiles(result, directory, session.rootPaths()...)
 	}
-	result = collapseDirectoryEntries(result)
+	if !plan.keepChildren {
+		result = collapseDirectoryEntries(result)
+	}
 	if presentation != nil {
 		finalizePresentations(result.files)
 	}

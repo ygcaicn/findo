@@ -25,7 +25,7 @@ func TestHeaderSortTogglesEveryColumnAndPreservesFocus(t *testing.T) {
 	for i := range m.files {
 		m.files[i].modified = time.Unix(int64(i), 0)
 	}
-	m = press(m, runes("l"))
+	m = press(m, tea.KeyMsg{Type: tea.KeySpace})
 	m = press(m, runes("p"))
 	focus, previewID := m.focusedPath(), m.previewID
 	for _, test := range []struct {
@@ -93,7 +93,7 @@ func TestKeyboardSortCyclesAllSixModes(t *testing.T) {
 }
 
 func TestSelectionAliasesAndDDeletion(t *testing.T) {
-	for _, key := range []tea.KeyMsg{runes(" "), runes("l"), {Type: tea.KeyTab}} {
+	for _, key := range []tea.KeyMsg{runes(" "), {Type: tea.KeyTab}} {
 		m := fixtureModel(t)
 		m = press(m, key)
 		if len(m.selected) != 1 || m.previewOpen {
@@ -105,6 +105,10 @@ func TestSelectionAliasesAndDDeletion(t *testing.T) {
 		}
 	}
 	m := fixtureModel(t)
+	m = press(m, runes("hl"))
+	if len(m.selected) != 0 {
+		t.Fatal("h/l must not select entries")
+	}
 	m.scanning = true
 	next, cmd := m.Update(runes("d"))
 	if cmd != nil || next.(model).trashing {

@@ -10,11 +10,13 @@ import (
 )
 
 type scanTarget struct {
-	root     string
-	findRoot string
-	filter   fileFilter
-	rule     appRule
-	appName  string
+	prune           *searchNode
+	pruneExpression string
+	root            string
+	findRoot        string
+	filter          fileFilter
+	rule            appRule
+	appName         string
 }
 
 // Each target retains its own rule. Command-line filters further restrict it.
@@ -41,13 +43,14 @@ func (filters anyFileFilters) matches(name string) bool {
 }
 
 type fileScanKey struct {
+	prune    string
 	root     string
 	findRoot string
 }
 
 func fileTargetKey(target scanTarget, query findQuery) fileScanKey {
-	key := fileScanKey{root: target.root}
-	if query.active() {
+	key := fileScanKey{root: target.root, prune: target.pruneExpression}
+	if query.active() || queryUsesFindPaths(target.prune) {
 		key.findRoot = target.findRoot
 		if key.findRoot == "" {
 			key.findRoot = target.root

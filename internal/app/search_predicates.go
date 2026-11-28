@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -17,62 +18,72 @@ type searchPrefix struct {
 // Prefix discovery and compilation share this registry. New metadata predicates
 // can be added without changing the expression grammar or input handling.
 var searchPrefixes = map[string]searchPrefix{
-	"rule":  {},
-	"label": {compile: compileSearchLabel},
-	"lable": {compile: compileSearchLabel},
-	"match": {pattern: true, compile: compileSearchGlob},
-	"re":    {pattern: true, compile: compileSearchRegexp},
-	"size":  {compile: compileSearchSize},
-	"type":  {compile: compileSearchType},
-	"mtime": {compile: searchTimeCompiler('m', false)},
-	"mmin":  {compile: searchTimeCompiler('m', true)},
-	"atime": {compile: searchTimeCompiler('a', false)},
-	"amin":  {compile: searchTimeCompiler('a', true)},
-	"ctime": {compile: searchTimeCompiler('c', false)},
-	"cmin":  {compile: searchTimeCompiler('c', true)},
-	"btime": {compile: searchTimeCompiler('b', false)},
-	"bmin":  {compile: searchTimeCompiler('b', true)},
+	"rule":     {},
+	"label":    {compile: compileSearchLabel},
+	"lable":    {compile: compileSearchLabel},
+	"match":    {pattern: true, compile: findGlobCompiler(false, false)},
+	"imath":    {pattern: true, compile: findGlobCompiler(false, true)},
+	"ipath":    {pattern: true, compile: findGlobCompiler(false, true)},
+	"path":     {pattern: true, compile: findGlobCompiler(false, false)},
+	"iname":    {pattern: true, compile: findGlobCompiler(true, true)},
+	"name":     {pattern: true, compile: findGlobCompiler(true, false)},
+	"re":       {pattern: true, compile: compileSearchRegexp},
+	"regex":    {pattern: true, compile: compileFindRegexp},
+	"size":     {compile: compileSearchSize},
+	"type":     {compile: compileSearchType},
+	"maxdepth": {compile: searchDepthCompiler(false)},
+	"mindepth": {compile: searchDepthCompiler(true)},
+	"mtime":    {compile: searchTimeCompiler('m', false)},
+	"mmin":     {compile: searchTimeCompiler('m', true)},
+	"atime":    {compile: searchTimeCompiler('a', false)},
+	"amin":     {compile: searchTimeCompiler('a', true)},
+	"ctime":    {compile: searchTimeCompiler('c', false)},
+	"cmin":     {compile: searchTimeCompiler('c', true)},
+	"btime":    {compile: searchTimeCompiler('b', false)},
+	"bmin":     {compile: searchTimeCompiler('b', true)},
 }
 
-func compileSearchGlob(value string) (searchMatcher, error) {
-	pattern, err := compileListGlob(value)
-	if err != nil {
-		return nil, err
-	}
-	if strings.HasPrefix(value, "*") && !strings.ContainsAny(value[1:], "*?[]\\\\") {
-		suffix := strings.ToLower(value[1:])
-		ascii := true
-		for _, character := range suffix {
-			if character > 127 {
-				ascii = false
-				break
-			}
+func searchDepthCompiler(minimum bool) func(string) (searchMatcher, error) {
+	return func(value string) (searchMatcher, error) {
+		depth, err := strconv.ParseUint(value, 10, 31)
+		if err != nil || strings.HasPrefix(value, "+") {
+			return nil, fmt.Errorf("%s", tr("扫描深度需要非负整数"))
 		}
-		if ascii {
-			return func(entry searchEntry) bool {
-				path := entry.folded
-				if path == "" {
-					path = entry.file.foldedPath
-				}
-				if path == "" {
-					path = strings.ToLower(entry.full)
-				}
-				if strings.HasSuffix(path, suffix) {
-					return true
-				}
-				if len(path) < len(suffix) {
-					return false
-				}
-				for _, character := range path[len(path)-len(suffix):] {
-					if character > 127 {
-						return pattern.MatchString(entry.full)
-					}
-				}
+		return func(entry searchEntry) bool {
+			if entry.depth < 0 {
 				return false
-			}, nil
-		}
+			}
+			if minimum {
+				return uint64(entry.depth) >= depth
+			}
+			return uint64(entry.depth) <= depth
+		}, nil
 	}
-	return func(entry searchEntry) bool { return pattern.MatchString(entry.full) }, nil
+}
+
+func searchGlobCompiler(filename, insensitive bool) func(string) (searchMatcher, error) {
+	return func(value string) (searchMatcher, error) {
+		pattern, err := compileListGlobCase(value, insensitive)
+		if err != nil {
+			return nil, err
+		}
+		return func(entry searchEntry) bool {
+			candidate := entry.full
+			if filename {
+				candidate = entry.file.name
+				if candidate == "" {
+					candidate = filepath.Base(entry.full)
+				}
+			}
+			return pattern.MatchString(candidate)
+		}, nil
+	}
+}
+
+func findGlobCompiler(filename, insensitive bool) func(string) (searchMatcher, error) {
+	return func(value string) (searchMatcher, error) {
+		return compileFindGlob(value, filename, insensitive)
+	}
 }
 
 func compileSearchRegexp(value string) (searchMatcher, error) {
@@ -166,13 +177,13 @@ func compileSearchSize(value string) (searchMatcher, error) {
 }
 
 func compileSearchType(value string) (searchMatcher, error) {
-	switch strings.ToLower(value) {
-	case "f", "file":
+	switch value {
+	case "f":
 		return func(entry searchEntry) bool { return !entry.file.isDirectory() }, nil
-	case "d", "dir", "directory":
+	case "d":
 		return func(entry searchEntry) bool { return entry.file.isDirectory() }, nil
 	default:
-		return nil, fmt.Errorf("%s", tr("类型支持 f/file（普通文件）或 d/dir/directory（目录）"))
+		return nil, fmt.Errorf("%s", tr("类型只支持 f（普通文件）或 d（目录）"))
 	}
 }
 

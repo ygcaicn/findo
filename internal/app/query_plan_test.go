@@ -43,7 +43,27 @@ func scanQueryOptions(t *testing.T, args ...string) (options, scanResult) {
 		t.Fatalf("parse %v: done=%v %v", args, done, err)
 	}
 	result := opts.plan.scan(context.Background())
-	return opts, result
+	return opts, initialFilterResult(t, opts, result)
+}
+
+func initialFilterResult(t *testing.T, opts options, result scanResult) scanResult {
+	t.Helper()
+	if opts.initialQuery != "" {
+		m := newModel(opts)
+		defer m.cancelScan()
+		defer m.preview.Close()
+		var filtered []fileEntry
+		result.bytes = 0
+		for _, file := range result.files {
+			if m.searchFilter.matches(file) {
+				filtered = append(filtered, file)
+				result.bytes += file.size
+			}
+		}
+		result.files = filtered
+		result = collapseDirectoryEntries(result)
+	}
+	return result
 }
 func TestQuerySourcesAndBooleanBranches(t *testing.T) {
 	home, root, files := queryFixture(t)
@@ -188,8 +208,8 @@ func TestQueryCLIFlagsAndExplain(t *testing.T) {
 	if err := Run([]string{root, "-q", "(.mp4 or .pdf) size:+1G !backup", "--explain"}, &output); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "-size") || !strings.Contains(output.String(), "-ipath") {
-		t.Fatalf("query must compile to find: %s", output.String())
+	if strings.Contains(output.String(), "'-size'") || !strings.Contains(output.String(), "size:+1G") || !strings.Contains(output.String(), "-ipath") {
+		t.Fatalf("size must be an initial list filter, with path discovery in find: %s", output.String())
 	}
 	// Explanation never creates the lazy collection directory.
 	if _, err := os.Stat(opts.collectPath); !os.IsNotExist(err) {

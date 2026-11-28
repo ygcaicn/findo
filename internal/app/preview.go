@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"os"
 	"os/exec"
 	"sync"
 	"sync/atomic"
@@ -84,14 +85,15 @@ type previewProcess struct {
 // One isolated AppKit application owns the shared QLPreviewPanel. Updating a
 // path sends JSON to that host, preserving the same process and native window.
 type previewController struct {
-	mu         sync.Mutex
-	id         uint64
-	closed     bool
-	current    *previewProcess
-	frame      *previewFrame
-	framePath  string
-	frameTimer *time.Timer
-	command    func() (*exec.Cmd, error)
+	mu          sync.Mutex
+	id          uint64
+	closed      bool
+	current     *previewProcess
+	frame       *previewFrame
+	framePath   string
+	artifactDir string
+	frameTimer  *time.Timer
+	command     func() (*exec.Cmd, error)
 }
 
 func newPreviewController(framePaths ...string) *previewController {
@@ -265,4 +267,7 @@ func (p *previewController) Close() {
 	p.closed = true
 	p.id++
 	p.stopLocked()
+	if p.artifactDir != "" {
+		_ = os.RemoveAll(p.artifactDir)
+	}
 }

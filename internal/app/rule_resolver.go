@@ -49,16 +49,18 @@ type resolverEntry struct {
 }
 
 type resolverRequest struct {
-	Version   int            `json:"version"`
-	Operation string         `json:"operation"`
-	Home      string         `json:"home"`
-	Roots     []string       `json:"roots,omitempty"`
-	Entry     *resolverEntry `json:"entry,omitempty"`
+	Values    map[string]string `json:"values,omitempty"`
+	Version   int               `json:"version"`
+	Operation string            `json:"operation"`
+	Home      string            `json:"home"`
+	Roots     []string          `json:"roots,omitempty"`
+	Entry     *resolverEntry    `json:"entry,omitempty"`
 }
 
 type resolverResponse struct {
-	Paths  []string          `json:"paths,omitempty"`
-	Values map[string]string `json:"values,omitempty"`
+	Include *bool             `json:"include,omitempty"`
+	Paths   []string          `json:"paths,omitempty"`
+	Values  map[string]string `json:"values,omitempty"`
 }
 
 const resolverOutputLimit = 1024 * 1024
@@ -78,10 +80,9 @@ func (output *limitedResolverOutput) Write(data []byte) (int, error) {
 
 var metadataField = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 
-func (spec resolverSpec) run(ctx context.Context, request resolverRequest) (resolverResponse, error) {
-	var response resolverResponse
+func (spec resolverSpec) runProgram(ctx context.Context, request any) ([]byte, error) {
 	if err := spec.validate(); err != nil {
-		return response, err
+		return nil, err
 	}
 	timeout := 3 * time.Second
 	if spec.TimeoutMS > 0 {
@@ -89,10 +90,9 @@ func (spec resolverSpec) run(ctx context.Context, request resolverRequest) (reso
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	request.Version = 1
 	input, err := json.Marshal(request)
 	if err != nil {
-		return response, err
+		return nil, err
 	}
 	command := exec.CommandContext(ctx, spec.Command[0], spec.Command[1:]...)
 	command.Dir = spec.base
@@ -103,19 +103,29 @@ func (spec resolverSpec) run(ctx context.Context, request resolverRequest) (reso
 	command.WaitDelay = 100 * time.Millisecond
 	err = command.Run()
 	if stdout.exceeded || stderr.exceeded {
-		return response, fmt.Errorf("%s", tr("resolver 输出超过 1 MiB"))
+		return nil, fmt.Errorf("%s", tr("resolver 输出超过 1 MiB"))
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return response, fmt.Errorf("resolver %s: %w", spec.Command[0], ctx.Err())
+			return nil, fmt.Errorf("resolver %s: %w", spec.Command[0], ctx.Err())
 		}
 		detail := safeText(strings.TrimSpace(stderr.buffer.String()))
 		if len(detail) > 512 {
 			detail = detail[:512]
 		}
-		return response, fmt.Errorf("resolver %s: %w (%s)", spec.Command[0], err, detail)
+		return nil, fmt.Errorf("resolver %s: %w (%s)", spec.Command[0], err, detail)
 	}
-	decoder := json.NewDecoder(&stdout.buffer)
+	return stdout.buffer.Bytes(), nil
+}
+
+func (spec resolverSpec) run(ctx context.Context, request resolverRequest) (resolverResponse, error) {
+	var response resolverResponse
+	request.Version = 1
+	output, err := spec.runProgram(ctx, request)
+	if err != nil {
+		return response, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(output))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&response); err != nil {
 		return response, fmt.Errorf("resolver JSON: %w", err)
@@ -124,8 +134,17 @@ func (spec resolverSpec) run(ctx context.Context, request resolverRequest) (reso
 		return response, fmt.Errorf("%s", tr("resolver 必须返回单个 JSON 对象"))
 	}
 	switch request.Operation {
+	case "select":
+		if response.Include == nil || response.Paths != nil {
+			return response, fmt.Errorf("select resolver requires include and optional values")
+		}
+		for key := range response.Values {
+			if !metadataField.MatchString(key) {
+				return response, fmt.Errorf("invalid metadata field %q", key)
+			}
+		}
 	case "roots":
-		if response.Paths == nil || len(response.Values) > 0 {
+		if response.Paths == nil || len(response.Values) > 0 || response.Include != nil {
 			return response, fmt.Errorf("%s", tr("roots resolver 需要返回 paths 数组"))
 		}
 		for _, path := range response.Paths {
@@ -134,7 +153,7 @@ func (spec resolverSpec) run(ctx context.Context, request resolverRequest) (reso
 			}
 		}
 	case "metadata":
-		if response.Values == nil || response.Paths != nil {
+		if response.Values == nil || response.Paths != nil || response.Include != nil {
 			return response, fmt.Errorf("%s", tr("metadata resolver 需要返回 values 对象"))
 		}
 		for key := range response.Values {

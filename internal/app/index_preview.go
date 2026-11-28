@@ -108,6 +108,9 @@ func (session *indexSession) startupPreview(opts options) (*indexPreview, []file
 // Capture only stable IDs on the UI thread. Read/encode/compress the bounded
 // preview in a command; never serialize the complete list after a local action.
 func (m model) saveStartupPreview() tea.Cmd {
+	if m.treeEnabled() {
+		return nil
+	}
 	session := m.opts.index
 	if session == nil || m.viewWorking || m.viewRequest || m.searchError != nil || m.appliedQuery != m.query || m.appliedSort != m.sort {
 		return nil

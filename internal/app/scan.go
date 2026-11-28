@@ -11,24 +11,31 @@ import (
 )
 
 type fileEntry struct {
-	foldedPath   string
-	foldedName   string
-	sortName     string
-	ruleKnown    uint64
-	ruleMatched  uint64
-	presentation entryPresentation
-	rules        []string
-	ruleKeys     []string
-	covered      int
-	path         string
-	name         string
-	size         int64
-	modified     time.Time
-	info         fs.FileInfo
-	label        string
-	project      string
-	category     string
-	projectTitle string
+	treeMatches      []treeMatch
+	treeReady        bool
+	groupKey         string // View-only; never persisted as a filesystem entry.
+	groupSelection   uint8
+	groupPreviewPath string
+	groupLocation    string
+	sizePartial      bool
+	foldedPath       string
+	foldedName       string
+	sortName         string
+	ruleKnown        uint64
+	ruleMatched      uint64
+	presentation     entryPresentation
+	rules            []string
+	ruleKeys         []string
+	covered          int
+	path             string
+	name             string
+	size             int64
+	modified         time.Time
+	info             fs.FileInfo
+	label            string
+	project          string
+	category         string
+	projectTitle     string
 }
 
 func (file fileEntry) isDirectory() bool {
@@ -230,4 +237,12 @@ func (mode sortMode) String() string {
 
 func sortFiles(files []fileEntry, mode sortMode) {
 	sortFilesIncremental(files, mode, nil, nil)
+}
+
+func (file fileEntry) sizeText() string {
+	text := formatBytes(file.size)
+	if file.sizePartial && file.size >= 0 {
+		text += "+"
+	}
+	return text
 }

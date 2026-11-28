@@ -29,13 +29,26 @@ findo rule update --unpin official
 https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml
 ```
 
-固定官方 URL、官方 namespace 及其更新 URL 均匹配时默认信任，不显示风险确认，也不需要 `--trust`。curl、Homebrew、`make install` 及 `findo update` 都会安装或刷新官方规则；程序已经是最新版本时，`findo update` 仍会刷新规则。
+固定官方 URL、官方 namespace 及其更新 URL 均匹配时，纯数据规则默认信任，不显示风险确认，也不需要 `--trust`。含可执行 resolver 的新快照仍需下述双重确认。curl、Homebrew、`make install` 及 `findo update` 都会安装或刷新官方规则；程序已经是最新版本时，`findo update` 仍会刷新规则。
 
 安装器优先取得线上最新版；网络不可用时使用随包快照，并保留已有较新版本与手动固定版本。首次安装在无交互终端中也能完成官方规则准备。
 
 第三方来源在安装前展示 namespace、版本、更新 URL、继承来源、规则表达式和扫描路径，并询问是否信任，默认 `N`。其他 URL 不会因为声明 `namespace: official` 就获得默认信任。官方包新增的第三方继承来源也需要确认。
 
-已信任第三方来源的常规版本更新沿用信任；新继承来源或变化后的 `update_url` 会重新询问。自动化可显式传入 `--trust` 代替交互确认，仍会输出披露信息。远程包只承载规则与展示数据，不接受可执行 resolver；resolver 仍可在本地配置中使用。
+已信任第三方来源的纯数据版本更新沿用信任；新继承来源或变化后的 `update_url` 会重新询问。自动化可显式传入 `--trust` 代替来源确认，仍会输出披露信息。
+
+远程规则包也可定义 `roots.resolver`、递归节点的 query resolver、`classifiers.<id>.resolver` 及规则的 `hooks.before_trash`、`hooks.after_undo_trash`，任意层的声明都会披露。安装含 resolver 或 hook 的新快照时，先确认来源，再单独确认执行授权，两次默认均为 `N`。确认前展示 namespace、版本、来源、快照 SHA-256、每个程序的完整 argv、工作目录和超时。这些程序以当前用户权限运行，可读写文件或访问网络；超时和输出限制不构成沙箱。
+
+执行授权绑定具体快照，官方包和继承包也适用。含 resolver/hook 的每个新版本都重新进行双重确认，即使命令文本未改变；重复安装相同快照、回滚或重新选择已经确认过的历史快照不再询问。任一次拒绝均保留原有激活版本。安装、规则列表和配置校验不会执行这些程序；resolver 可在查询、`--explain` 或刷新时执行，hook 只在文件操作时执行，加载与 hook 执行时也会核对授权。
+
+自动化必须同时提供两个独立授权参数，`--trust` 单独使用仍需交互确认 resolver/hook；`--trust-resolvers` 同时涵盖包内的文件操作 hook：
+
+```sh
+findo rule add https://example.com/team.yaml --trust --trust-resolvers
+findo rule update team --trust --trust-resolvers
+```
+
+协议与本地 resolver 相同。`roots.paths` 在有 resolver 时是相对返回根的 glob 后缀，例如 `["*"]`；固定来源的路径仍须使用绝对路径或 `~`。远程包是单个 YAML/JSON 快照，不会顺带下载命令引用的脚本或运行时；命令可使用已安装的程序及内联代码。其工作目录为本地快照所在的 `rule-packs/objects/`，不同于手工保存的本地配置所在目录。
 
 源码运行可以直接用仓库快照完成首次安装，不要求 URL 已经发布：
 

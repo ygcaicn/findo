@@ -136,7 +136,7 @@ func TestListSearchMetadataGroupsAndDirectorySemantics(t *testing.T) {
 	}
 	for _, expression := range []string{
 		"type:d size:+1G mtime:+7d !backup",
-		"type:directory (mtime:+7 or size:+2G)",
+		"type:d (mtime:+7 or size:+2G)",
 		"!(type:f or size:-1G)",
 	} {
 		query, err := parseListSearch(expression)
@@ -144,7 +144,7 @@ func TestListSearchMetadataGroupsAndDirectorySemantics(t *testing.T) {
 			t.Fatalf("directory must match %q: %v", expression, err)
 		}
 	}
-	for _, expression := range []string{"type:f", "type:file", "type:d mtime:-1d", "size:-1G"} {
+	for _, expression := range []string{"type:f", "type:d mtime:-1d", "size:-1G"} {
 		query, err := parseListSearch(expression)
 		if err != nil || query.matchesAt(entry, now) {
 			t.Fatalf("directory must not match %q: %v", expression, err)
@@ -163,6 +163,7 @@ func TestListSearchInvalidMetadataConditions(t *testing.T) {
 		"mtime:", "mtime:abc", "mtime:1.5", "mtime:1.5h", "mtime:1hour", "mtime:1H", "mtime:+1h-30m",
 		"mtime:1h30", "mtime:9223372036854775807w", "mtime:9223372036854775807s1s",
 		"mmin:1h", "mmin:9223372036854775807", "type:", "type:unknown",
+		"type:file", "type:dir", "type:directory", "type:l", "type:F", "type:D",
 	} {
 		_, err := parseListSearch(expression)
 		if err == nil || !strings.Contains(err.Error(), "字符") {
@@ -179,6 +180,16 @@ func TestListSearchInvalidMetadataConditions(t *testing.T) {
 		query, err := parseListSearch(expression)
 		if err != nil || !query.matches(fileEntry{path: "/literal/" + expression}) {
 			t.Errorf("unknown prefix must remain literal: %q: %v", expression, err)
+		}
+	}
+}
+
+func TestPendingDirectorySizeDoesNotMatchSizePredicates(t *testing.T) {
+	entry := fileEntry{path: "/pending", size: -1, info: searchTestInfo{mode: fs.ModeDir}}
+	for _, expression := range []string{"size:+1c", "!size:+1c", "type:d size:-1G"} {
+		query, err := parseListSearch(expression)
+		if err != nil || query.matches(entry) {
+			t.Fatalf("pending sizes must wait for measurement before matching %q: %v", expression, err)
 		}
 	}
 }

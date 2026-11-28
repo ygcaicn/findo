@@ -24,6 +24,8 @@ type undoJournal struct {
 	lock   *os.File
 }
 type undoRecord struct {
+	Hooks           []trashHookRecord `json:",omitempty"`
+	HookPending     bool              `json:",omitempty"`
 	Path, Stored    jsonPath
 	Size            int64
 	Kind            moveKind
@@ -101,7 +103,8 @@ func (journal *undoJournal) append(items []movedFile) (result error) {
 		if err != nil {
 			return err
 		}
-		row := undoRecord{jsonPath(item.path), jsonPath(item.storedPath), item.size, item.kind, item.entry.size, item.entry.modified, data, identity}
+		row := undoRecord{Path: jsonPath(item.path), Stored: jsonPath(item.storedPath), Size: item.size, Kind: item.kind,
+			EntrySize: item.entry.size, Modified: item.entry.modified, Entry: data, Identity: identity, Hooks: item.hooks, HookPending: item.hookPending}
 		if err := json.NewEncoder(journal.writer).Encode(row); err != nil {
 			return err
 		}
@@ -128,6 +131,28 @@ func (journal *undoJournal) close() {
 		journal.finish()
 		os.Remove(journal.path)
 		journal.release()
+	}
+}
+
+func (journal *undoJournal) closeCompletedHookStorage() {
+	// Keep a readable handle while unlinking the original journal. A crash
+	// before unlink preserves completion markers for a safe hook-only retry.
+	file, err := os.Open(journal.path)
+	journal.close()
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	if _, err := os.Lstat(journal.path); !os.IsNotExist(err) {
+		return
+	}
+	decoder := json.NewDecoder(bufio.NewReader(file))
+	for {
+		var record undoRecord
+		if err := decoder.Decode(&record); err != nil {
+			return
+		}
+		discardCompletedHookStorage([]movedFile{{hooks: record.Hooks}})
 	}
 }
 func (journal *undoJournal) batches(consume func([]movedFile)) error {
@@ -184,7 +209,7 @@ func (journal *undoJournal) readBatches(depth int, consume func([]movedFile)) er
 		if err != nil {
 			return err
 		}
-		batch = append(batch, movedFile{path: string(row.Path), storedPath: string(row.Stored), size: row.Size, info: identity.info, entry: entry, kind: row.Kind})
+		batch = append(batch, movedFile{path: string(row.Path), storedPath: string(row.Stored), size: row.Size, info: identity.info, entry: entry, kind: row.Kind, hooks: row.Hooks, hookPending: row.HookPending})
 		if len(batch) == 32 {
 			consume(batch)
 			batch = make([]movedFile, 0, 32)
@@ -212,11 +237,25 @@ func (m *model) trimUndoSteps() {
 	}
 	extra := len(m.undoSteps) - maxUndoSteps
 	for i := 0; i < min(extra, len(m.undoJournals)); i++ {
+		if journal := m.undoJournals[i]; journal != nil {
+			_ = journal.readBatches(-1, discardHookStorage)
+		}
 		m.undoJournals[i].close()
+	}
+	for _, items := range m.undoSteps[:extra] {
+		discardHookStorage(items)
 	}
 	m.undoSteps = append([][]movedFile(nil), m.undoSteps[extra:]...)
 	if len(m.undoJournals) >= extra {
 		m.undoJournals = append([]*undoJournal(nil), m.undoJournals[extra:]...)
+	}
+}
+
+func discardHookStorage(items []movedFile) {
+	for _, item := range items {
+		for _, record := range item.hooks {
+			removeHookStorage(record.Storage)
+		}
 	}
 }
 func (m *model) closeUndoJournals() {

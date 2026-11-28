@@ -112,3 +112,51 @@ func TestNegatedDirectoryTypeDoesNotChangeFileQueryMode(t *testing.T) {
 		t.Fatalf("excluding directories must remain a file query: %+v %v", opts, err)
 	}
 }
+
+func TestStartupDepthQueryMatchesNativeFind(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	writeFixture(t, root, "First.app/Contents/binary", "123")
+	writeFixture(t, root, "Second.app/Contents/binary", "12345")
+	writeFixture(t, root, "plain.txt", "file")
+	want := []string{filepath.Join(root, "First.app"), filepath.Join(root, "Second.app")}
+	for _, args := range [][]string{
+		{root, "-type", "d", "-mindepth", "1", "-maxdepth", "1"},
+		{root, "-q", "type:d mindepth:1 maxdepth:1"},
+		{root, "-q", "(type:d) (mindepth:1 maxdepth:1)"},
+		{root, "-type", "d", "-mindepth", "1", "-q", "maxdepth:1"},
+	} {
+		_, result := scanQueryOptions(t, args...)
+		assertScanPaths(t, result, want)
+		if result.bytes != 8 {
+			t.Fatalf("depth query must retain recursive sizes and native traversal: %+v", result)
+		}
+	}
+	_, result := scanQueryOptions(t, root, "-q", "type:d maxdepth:0")
+	assertScanPaths(t, result, []string{root})
+	_, result = scanQueryOptions(t, root, "-q", "type:f maxdepth:1")
+	assertScanPaths(t, result, []string{filepath.Join(root, "plain.txt")})
+}
+
+func TestStartupDepthQueryRejectsInvalidLimits(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	root := t.TempDir()
+	for _, expression := range []string{
+		"maxdepth:-1", "maxdepth:+1", "maxdepth:1.5", "maxdepth:1d", "maxdepth:2147483648", "maxdepth:",
+		"mindepth:no",
+	} {
+		if _, _, err := parseOptions([]string{root, "-q", expression}, io.Discard); err == nil {
+			t.Errorf("accepted invalid startup traversal %q", expression)
+		}
+	}
+	if _, err := parseListSearch("maxdepth:1"); err == nil {
+		t.Fatal("list filtering must explain that traversal limits require a new scan")
+	}
+	query, err := parseListSearch(`"maxdepth:1"`)
+	if err != nil || !query.matches(fileEntry{path: "/literal/maxdepth:1"}) {
+		t.Fatalf("quoted depth prefix must remain literal: %v", err)
+	}
+}

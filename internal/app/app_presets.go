@@ -15,15 +15,74 @@ import (
 var builtinAppPresets []byte
 
 type appPreset struct {
-	Description ruleDescription `json:"description,omitempty"`
-	Namespace   string          `json:"-"`
-	Sources     []sourceSpec    `json:"sources,omitempty"`
-	Override    bool            `json:"override,omitempty"`
-	Query       string          `json:"query,omitempty"`
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	Rules       []appRule       `json:"rules"`
-	Aliases     []string        `json:"aliases,omitempty"`
+	Priority       *int                 `json:"priority,omitempty"`
+	Category       string               `json:"category,omitempty"`
+	Labels         *[]string            `json:"labels,omitempty"`
+	Roots          *rootSpec            `json:"roots,omitempty"`
+	Children       map[string]appPreset `json:"-"`
+	Aggregate      *aggregateSpec       `json:"aggregate,omitempty"`
+	Capture        *captureSpec         `json:"capture,omitempty"`
+	Resolver       *resolverSpec        `json:"resolver,omitempty"`
+	Display        displaySpec          `json:"display,omitempty"`
+	Ref            string               `json:"ref,omitempty"`
+	treeNode       *ruleTreeNode
+	treeOwn        bool
+	treeDefinition bool
+	treeReference  string
+	Hooks          ruleHooks `json:"hooks,omitempty"`
+	hookOrigin     ruleHookOrigin
+	Description    ruleDescription `json:"description,omitempty"`
+	Namespace      string          `json:"-"`
+	Sources        []sourceSpec    `json:"sources,omitempty"`
+	Override       bool            `json:"override,omitempty"`
+	Query          string          `json:"query,omitempty"`
+	ID             string          `json:"id"`
+	Name           string          `json:"name"`
+	Rules          []appRule       `json:"-"`
+	Aliases        []string        `json:"aliases,omitempty"`
+}
+
+// The legacy rules array and the recursive rules mapping share their public
+// spelling. Keep strict decoding for both, including nested rule definitions.
+func (preset *appPreset) UnmarshalJSON(data []byte) error {
+	type plain appPreset
+	var raw json.RawMessage
+	value := struct {
+		*plain
+		Rules *json.RawMessage `json:"rules"`
+	}{(*plain)(preset), &raw}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&value); err != nil {
+		return err
+	}
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return nil
+	}
+	switch raw[0] {
+	case '[':
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		return decoder.Decode(&preset.Rules)
+	case '{':
+		return json.Unmarshal(raw, &preset.Children)
+	default:
+		return fmt.Errorf("rules must be a legacy array or a mapping of child rules")
+	}
+}
+
+func (preset appPreset) MarshalJSON() ([]byte, error) {
+	type plain appPreset
+	var rules any
+	if preset.Children != nil {
+		rules = preset.Children
+	} else if len(preset.Rules) > 0 {
+		rules = preset.Rules
+	}
+	return json.Marshal(struct {
+		*plain
+		Rules any `json:"rules,omitempty"`
+	}{(*plain)(&preset), rules})
 }
 
 type appRule struct {
@@ -60,6 +119,25 @@ func loadAppPresets(data []byte) ([]appPreset, error) {
 	seen := make(map[string]bool)
 	for index := range presets {
 		preset := &presets[index]
+		if err := preset.Hooks.validate(); err != nil {
+			return nil, fmt.Errorf("rule %s: %w", preset.ID, err)
+		}
+		if preset.recursive() {
+			if !validPresetName(preset.ID) || seen[preset.ID] || strings.TrimSpace(preset.Name) == "" {
+				return nil, fmt.Errorf("invalid recursive rule %q", preset.ID)
+			}
+			if err := validateRecursiveRule(*preset); err != nil {
+				return nil, err
+			}
+			seen[preset.ID] = true
+			for _, alias := range preset.Aliases {
+				if !validPresetName(alias) || seen[alias] {
+					return nil, fmt.Errorf("invalid or duplicate alias %q", alias)
+				}
+				seen[alias] = true
+			}
+			continue
+		}
 		forms := 0
 		if len(preset.Rules) > 0 {
 			forms++
@@ -268,6 +346,18 @@ func printAppPresets(out io.Writer, presets []appPreset) {
 		if preset.Query != "" {
 			fmt.Fprintf(out, "  query: %s\n", safeText(preset.Query))
 		}
+		if preset.Ref != "" {
+			fmt.Fprintf(out, "  ref: %s\n", safeText(preset.Ref))
+		}
+		if preset.Roots != nil {
+			fmt.Fprintf(out, "  roots: %s\n", safeText(preset.Roots.Mode))
+			for _, path := range preset.Roots.Paths {
+				fmt.Fprintf(out, "    %s\n", safeText(path))
+			}
+		}
+		if preset.Aggregate != nil {
+			fmt.Fprintf(out, "  aggregate: %s · %s\n", safeText(preset.Aggregate.ID), safeText(preset.Aggregate.Name))
+		}
 		for index, source := range preset.Sources {
 			mode := source.Roots.Mode
 			if mode == "" {
@@ -292,6 +382,13 @@ func printAppPresets(out io.Writer, presets []appPreset) {
 					value = tr("全部")
 				}
 				fmt.Fprintf(out, "    %s: %s\n", selection.label, safeText(value))
+			}
+		}
+		if len(preset.Children) > 0 {
+			for _, local := range sortedChildIDs(preset.Children) {
+				child := preset.Children[local]
+				child.ID = treeChildID(preset.ID, local)
+				printAppPresets(out, []appPreset{child})
 			}
 		}
 		for _, rule := range preset.Rules {

@@ -31,12 +31,24 @@ type sqliteViewStats struct {
 }
 
 func (m model) visibleCount() int {
+	if m.treeEnabled() && !m.treeRendering {
+		if m.tree == nil {
+			return 0
+		}
+		return len(m.tree.refs)
+	}
 	if m.rowOrder != nil {
 		return m.rowOrder.count
 	}
 	return len(m.visible)
 }
 func (m model) totalCount() int {
+	if m.treeEnabled() && !m.treeRendering {
+		if m.tree == nil {
+			return 0
+		}
+		return m.tree.total
+	}
 	if m.rows != nil {
 		count, _, _ := m.rows.statistics()
 		return count
@@ -44,6 +56,12 @@ func (m model) totalCount() int {
 	return len(m.files)
 }
 func (m model) fileAtRank(rank int) (fileEntry, bool) {
+	if m.treeEnabled() && !m.treeRendering {
+		if m.tree == nil {
+			return fileEntry{}, false
+		}
+		return m.tree.row(rank)
+	}
 	if m.rows != nil {
 		if id, exists := m.rowOrder.at(rank); exists {
 			file, err := m.rows.get(context.Background(), id)
@@ -58,11 +76,14 @@ func (m model) fileAtRank(rank int) (fileEntry, bool) {
 }
 
 func (m model) scanPaged(changes *fileChanges) scanResult {
-	reuse := changes != nil && !changes.Rescan && m.rows != nil && m.opts.index == nil
+	reuse := changes != nil && !changes.Rescan && m.rows != nil && m.opts.index == nil && !m.treeEnabled()
 	store := m.rows
 	var err error
 	if !reuse {
 		store, err = openSQLiteList()
+		if store != nil {
+			store.revealCovered = m.opts.plan != nil && m.opts.plan.keepChildren && m.opts.directories
+		}
 	}
 	if err != nil {
 		return scanResult{err: err}
@@ -106,7 +127,7 @@ func (m model) scanPaged(changes *fileChanges) scanResult {
 		}
 		writer.insert.Close()
 	}()
-	if !reuse && m.rows == nil && m.scanProgress != nil {
+	if !reuse && m.rows == nil && m.scanProgress != nil && !m.treeEnabled() {
 		collector = &scanPreviewCollector{progress: m.scanProgress, writer: writer, ctx: m.scanCtx, generation: m.liveGeneration, firstBatch: max(1, len(m.files)), index: m.opts.index}
 		collector.progress.registerScanStore(store)
 		writer.observe = func(file fileEntry) error {
@@ -116,6 +137,10 @@ func (m model) scanPaged(changes *fileChanges) scanResult {
 			}
 			return err
 		}
+		writer.checkpoint = collector.checkpoint
+	}
+	if m.treeEnabled() && m.scanProgress != nil {
+		writer.observe = func(file fileEntry) error { m.scanProgress.processed.Add(1); return nil }
 	}
 	if m.collectPath != "" {
 		excludeTree := false
@@ -127,6 +152,7 @@ func (m model) scanPaged(changes *fileChanges) scanResult {
 		}
 	}
 	ctx := context.WithValue(m.scanCtx, sqliteSinkKey{}, writer)
+	ctx = context.WithValue(ctx, directorySummaryKey{}, !m.opts.autoRefresh)
 	if m.loadedPreview && m.opts.index != nil {
 		var priorities []string
 		for _, file := range m.files {
@@ -173,6 +199,13 @@ func (m model) scanPaged(changes *fileChanges) scanResult {
 	if err := store.collapseDirectories(ctx); err != nil {
 		closeFailed()
 		return scanResult{err: err}
+	}
+	if m.opts.plan != nil && m.opts.plan.tree != nil {
+		store.revealCovered = true
+		if err := buildTreeIndex(ctx, store, m.opts.plan.tree); err != nil {
+			closeFailed()
+			return scanResult{err: err}
+		}
 	}
 	if session := m.opts.index; session != nil && session.kind == indexQuery && result.skipped == 0 {
 		if err := session.saveQueryStore(ctx, store); err != nil {
@@ -289,6 +322,15 @@ func (m *model) applyPagedResult(result scanResult) tea.Cmd {
 		m.status, m.statusErr = fmt.Sprintf(tr("文件监听失败，按 r 手动刷新：%v"), result.watchErr), true
 	}
 	m.maxMarkWidth, m.markMode = 4, m.opts.icons
+	if m.treeEnabled() {
+		if m.tree != nil {
+			copy := *m.tree
+			copy.cursor, copy.offset = m.cursor, m.offset
+			m.treeRequest = &copy
+		}
+		m.tree = nil
+		m.viewRequest = true
+	}
 	if result.targets != nil {
 		m.opts.targets = result.targets
 	}
@@ -338,6 +380,12 @@ type sqliteRemoval struct {
 }
 
 func (m *model) pruneSQLite(paths []string) []fileEntry {
+	if m.treeEnabled() {
+		m.viewRequest = true
+		if len(paths) > 0 {
+			m.treeDirty = true
+		}
+	}
 	pruned := make([]fileEntry, 0, len(paths))
 	for _, path := range paths {
 		id, file, err := m.rows.remove(context.Background(), path)
@@ -351,7 +399,7 @@ func (m *model) pruneSQLite(paths []string) []fileEntry {
 		if m.viewPrevious != nil && m.viewPrevious != m.rowOrder {
 			m.viewPrevious.remove(id)
 		}
-		if rank, exists := m.rowOrder.remove(id); exists && rank < m.cursor {
+		if rank, exists := m.rowOrder.remove(id); exists && rank < m.cursor && !m.treeEnabled() {
 			m.cursor--
 		}
 		if m.viewWorking {
@@ -394,6 +442,9 @@ func waitPagedBatch(stream <-chan pagedViewMsg) tea.Cmd {
 	}
 }
 func (m *model) startPagedView() tea.Cmd {
+	if m.treeEnabled() {
+		return m.startTreeView()
+	}
 	if m.rows == nil || m.fileOperationBusy() || !m.viewRequest || !m.searchDue.IsZero() && time.Now().Before(m.searchDue) {
 		return nil
 	}

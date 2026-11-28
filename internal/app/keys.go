@@ -132,8 +132,16 @@ func (m model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "end", "G":
 		m.cursor = max(0, m.visibleCount()-1)
 		m.keepVisible()
-	case " ", "space", "l", "tab":
+	case " ", "space", "tab":
 		m.toggleFocusedSelection()
+	case "right", "l":
+		if m.treeEnabled() {
+			m.enterTree()
+		}
+	case "left", "h":
+		if m.treeEnabled() {
+			m.leaveTree()
+		}
 	case "a":
 		m.toggleAllVisible()
 	case "esc":
@@ -214,19 +222,33 @@ func (m model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(targets) > 0 {
 			m.trashing = true
 			m.status, m.statusErr = fmt.Sprintf(tr("正在将 %s 移入废纸篓…"), entryCountLabel(len(targets), containsDirectories(targets))), false
-			command := m.scheduleFileOperation(func() tea.Msg { return moveToTrash(targets) })
+			hooks := m.opts.hooks
+			command := m.scheduleFileOperation(func() tea.Msg { return moveToTrashWithHooks(targets, hooks) })
 			return m, command
 		}
-	case "p", "enter":
+	case "p":
+		return m.togglePreview()
+	case "enter":
+		if m.treeEnabled() && m.enterTree() {
+			return m, nil
+		}
 		return m.togglePreview()
 	case "o":
 		if file, ok := m.focusedFile(); ok {
+			if file.groupKey != "" {
+				m.enterTree()
+				return m, nil
+			}
 			return m, func() tea.Msg {
 				return actionResult{message: tr("已在 Finder 中显示 ") + safeText(file.name), err: revealFile(file.path)}
 			}
 		}
 	case "x":
 		if file, ok := m.focusedFile(); ok {
+			if file.groupKey != "" {
+				m.enterTree()
+				return m, nil
+			}
 			return m, func() tea.Msg {
 				return actionResult{message: tr("已打开 ") + safeText(file.displayName()), err: openFile(file.path)}
 			}
@@ -235,6 +257,15 @@ func (m model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.collectSelection()
 	case "y":
 		if file, ok := m.focusedFile(); ok {
+			if file.groupKey != "" {
+				if file.groupLocation != "" {
+					path := file.groupLocation
+					return m, func() tea.Msg {
+						return actionResult{message: tr("已复制完整路径：") + safeText(path), err: copyPath(path)}
+					}
+				}
+				return m, func() tea.Msg { return actionResult{message: tr("已复制名称"), err: copyPath(file.name)} }
+			}
 			return m, func() tea.Msg {
 				return actionResult{message: tr("已复制完整路径：") + safeText(file.path), err: copyPath(file.path)}
 			}

@@ -1,0 +1,65 @@
+# Runnable recursive cache-rule example with per-entry operation hooks.
+# Every query is complete and independent. Queries sharing a root are ORed.
+# Each aggregate declares one level of the navigation hierarchy.
+version: 1
+namespace: chrome-example
+
+rules:
+  chrome-cache:
+    name: Chrome 缓存
+    description:
+      zh-CN: 每层独立编写完整查询，按根合并扫描并生成聚合视图。
+      en: Complete independent queries share a root scan and form grouped views.
+
+    roots:
+      paths:
+        - "~/Library/Caches/Google/Chrome*/"
+
+    # This node only groups results. No query means no added OR branch.
+    aggregate:
+      id: "chrome:{root.path}"
+      name: "{root.name}"
+
+    # Inline classification is equivalent to binding this rule in classifiers.
+    # No when is needed: this queryless node classifies its subtree's matches.
+    priority: 200
+    category: cache.browser
+    labels: [cleanable, rebuildable]
+    display:
+      icon: "🧭"
+      badges: [rebuildable]
+      name: "{entry.name}"
+      secondary: "Chrome"
+      tip: "浏览器缓存；退出浏览器后清理更彻底，重新访问网站会重建"
+
+    rules:
+      temporary-files:
+        query: "type:f match:*/Cache/Cache_Data/* (mtime:+7d or mtime:+14d)"
+        aggregate:
+          id: "temporary-files"
+          name: "{root.name}临时文件"
+
+        rules:
+          older-than-7-days:
+            query: "type:f match:*/Cache/Cache_Data/* mtime:+1d"
+            aggregate:
+              id: "older-than-7-days"
+              name:
+                zh-CN: "{root.name}7天以前临时文件"
+                en: "{root.name} temporary files older than 7 days"
+
+          older-than-14-days:
+            query: "type:f match:*/Cache/Cache_Data/* mtime:+14d"
+            aggregate:
+              id: "older-than-14-days"
+              name: "{root.name}14天以前临时文件"
+
+    # Shared ancestor hooks execute once per selected physical entry, even
+    # when that entry also appears in multiple descendant query branches.
+    hooks:
+      before_trash:
+        command: [python3, chrome-cache-hooks.py]
+        timeout_ms: 3000
+      after_undo_trash:
+        command: [python3, chrome-cache-hooks.py]
+        timeout_ms: 3000

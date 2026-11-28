@@ -8,11 +8,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 type queryPlan struct {
+	tree             *treeProgram
+	keepChildren     bool
+	forceDirectories bool
 	index            *indexSession
 	indexNativeRoots []scanTarget
 	rawFiles         []fileEntry
@@ -41,7 +46,7 @@ type queryScan struct {
 }
 
 func newQueryPlan(query string, catalog *ruleCatalog, native findQuery) (*queryPlan, error) {
-	parsed, err := parseListSearchWithRules(query, catalog)
+	parsed, err := parseSearchWithRules(query, catalog, true)
 	if err != nil {
 		return nil, err
 	}
@@ -103,14 +108,26 @@ func newQueryPlan(query string, catalog *ruleCatalog, native findQuery) (*queryP
 		return nil, err
 	}
 	node = normalizeQueryNegation(node, false)
-	branches, err := queryBranches(node)
+	branchBudget := 256
+	for _, binding := range allBindings(node) {
+		if catalog.treeOwn[binding.id] != nil {
+			branchBudget = 4096
+			break
+		}
+	}
+	branches, err := queryBranchesLimit(node, branchBudget)
 	if err != nil {
 		return nil, err
 	}
 	for index, branch := range branches {
 		branches[index] = shadowSourceGuards(branch)
 	}
-	return &queryPlan{contexts: contexts, catalog: catalog, query: query, node: node, branches: branches, native: native}, nil
+	plan := &queryPlan{contexts: contexts, catalog: catalog, query: query, node: node, branches: branches, native: native}
+	plan.tree = newTreeProgram(catalog, node)
+	if plan.tree != nil {
+		plan.keepChildren = true
+	}
+	return plan, nil
 }
 
 // Normalize NOT before choosing sources, so double negation and De Morgan's
@@ -160,19 +177,22 @@ func positiveBindings(node *searchNode) []*ruleBinding {
 // Split only disjunctions which can introduce different sources. Ordinary
 // Boolean predicates remain trees. Bound expansion prevents exponential plans.
 func queryBranches(node *searchNode) ([]*searchNode, error) {
+	return queryBranchesLimit(node, 256)
+}
+func queryBranchesLimit(node *searchNode, limit int) ([]*searchNode, error) {
 	if node == nil || node.kind == searchNot || len(positiveBindings(node)) == 0 {
 		return []*searchNode{node}, nil
 	}
 	if node.kind == searchOr {
 		var result []*searchNode
 		for _, child := range node.children {
-			branches, err := queryBranches(child)
+			branches, err := queryBranchesLimit(child, limit)
 			if err != nil {
 				return nil, err
 			}
 			result = append(result, branches...)
-			if len(result) > 256 {
-				return nil, fmt.Errorf("%s", tr("查询扫描分支过多（最多 256 个）"))
+			if len(result) > limit {
+				return nil, fmt.Errorf("query exceeds %d scan branches", limit)
 			}
 		}
 		return result, nil
@@ -180,12 +200,12 @@ func queryBranches(node *searchNode) ([]*searchNode, error) {
 	if node.kind == searchOpen {
 		groups := []*searchNode{nil}
 		for _, child := range node.children {
-			branches, err := queryBranches(child)
+			branches, err := queryBranchesLimit(child, limit)
 			if err != nil {
 				return nil, err
 			}
-			if len(groups)*len(branches) > 256 {
-				return nil, fmt.Errorf("%s", tr("查询扫描分支过多（最多 256 个）"))
+			if len(groups)*len(branches) > limit {
+				return nil, fmt.Errorf("query exceeds %d scan branches", limit)
 			}
 			var next []*searchNode
 			for _, group := range groups {
@@ -268,7 +288,7 @@ func queryCouldMatchDirectory(node *searchNode) bool {
 	}
 	if node.token.mode == "type" {
 		value := strings.ToLower(node.token.value)
-		return value == "d" || value == "dir" || value == "directory"
+		return value == "d"
 	}
 	if node.kind == searchNot {
 		child := node.children[0]
@@ -331,13 +351,17 @@ func (plan *queryPlan) resolve() ([]queryScan, error) {
 	}
 	for index := range tasks {
 		task := &tasks[index]
-		if !plan.native.active() {
+		if !plan.native.active() && !queryUsesFindPaths(task.node) && !queryUsesFindPaths(task.target.prune) {
 			task.target.findRoot = task.target.root
 		}
-		directories := task.target.rule.Entry == "directory" || plan.native.includesDirectories() ||
+		directories := plan.forceDirectories || task.target.rule.Entry == "directory" || plan.native.includesDirectories() ||
 			(queryHasType(task.node) && queryCouldMatchDirectory(task.node))
 		absolutePaths := filepath.IsAbs(task.target.findRoot) && filepath.Clean(task.target.findRoot) == task.target.root
-		expression, exact := compileQueryFind(task.node, directories, absolutePaths, plan.catalog)
+		basicRegex := true
+		for _, flag := range plan.native.flags {
+			basicRegex = basicRegex && !strings.Contains(flag, "E")
+		}
+		expression, exact := compileQueryFind(task.node, directories, absolutePaths, plan.catalog, queryFindContext{root: task.target.findRoot, basicRegex: basicRegex})
 		task.exact = exact
 		task.needsLabels = queryUsesLabels(task.node, plan.catalog)
 		task.find = findQuery{omitNativeType: !directories, flags: append([]string(nil), plan.native.flags...), directories: directories, deferCollapse: true}
@@ -347,7 +371,19 @@ func (plan *queryPlan) resolve() ([]queryScan, error) {
 			task.find.expression = append(task.find.expression, ")", "-a")
 		}
 		task.find.expression = append(task.find.expression, expression...)
-		task.fastWalk = !plan.native.active() && !directories && task.target.rule.Entry != "directory"
+		if task.target.prune != nil {
+			prune, _ := compileQueryFind(task.target.prune, true, absolutePaths, plan.catalog)
+			body := task.find.expression
+			task.find.expression = append([]string{"(", "-type", "d", "-a", "("}, prune...)
+			task.find.expression = append(task.find.expression, ")", "-a", "-prune", "-o", "-true", ")", "-a", "(")
+			task.find.expression = append(task.find.expression, body...)
+			task.find.expression = append(task.find.expression, ")")
+		}
+		_, maximum := queryDepthRange(task.node)
+		if maximum >= 0 && !containsString(plan.native.expression, "-prune") && !containsString(plan.native.expression, "-quit") {
+			task.find.expression = append(task.find.expression, "-a", "-maxdepth", strconv.FormatInt(maximum, 10))
+		}
+		task.fastWalk = !plan.native.active() && !directories && task.target.rule.Entry != "directory" && !queryHasDepth(task.node) && (!queryUsesFindPaths(task.node) || absolutePaths)
 		task.canonicalPaths = absolutePaths
 		for _, flag := range task.find.flags {
 			if strings.ContainsAny(flag, "LH") {
@@ -449,6 +485,10 @@ func (plan *queryPlan) scanDirect(ctx context.Context, changes *fileChanges, pre
 		result.err = err
 		return result
 	}
+	treeSession, err := newTreeSession(plan, annotations)
+	if err != nil {
+		return scanResult{err: err}
+	}
 	for _, err := range plan.resolution.skips {
 		result.recordSkip(err)
 	}
@@ -482,11 +522,26 @@ func (plan *queryPlan) scanDirect(ctx context.Context, changes *fileChanges, pre
 			}
 		}
 		var processing scanResult
+		hasDepth := queryHasDepth(task.node)
+		findPaths := queryUsesFindPaths(task.node)
+		candidateDepth := -1
+		candidateFindPath := ""
 		consume := func(file fileEntry) {
+			if processing.err != nil {
+				return
+			}
 			if ignore, ok := ctx.Value(indexIgnoreKey{}).(func(string) bool); ok && ignore(file.path) {
 				return
 			}
 			path, pathErr := file.path, error(nil)
+			findPath := candidateFindPath
+			if findPaths && findPath == "" {
+				findPath = queryFindPath(file.path, task.target.root, task.target.findRoot)
+			}
+			depth := candidateDepth
+			if hasDepth && depth < 0 {
+				depth = relativeScanDepth(task.target.root, file.path)
+			}
 
 			if !task.canonicalPaths {
 				path, pathErr = canonicalQueryPath(file.path, parents)
@@ -496,7 +551,7 @@ func (plan *queryPlan) scanDirect(ctx context.Context, changes *fileChanges, pre
 				return
 			}
 			file.path = path
-			if seen[path] {
+			if task.target.prunesPath(path) || seen[path] {
 				return
 			}
 			if cached, ok := snapshots[path]; ok {
@@ -507,22 +562,27 @@ func (plan *queryPlan) scanDirect(ctx context.Context, changes *fileChanges, pre
 					snapshots[path] = file
 				}
 			}
-			if task.needsLabels && presentation != nil && !file.presentation.ready {
+			if treeSession != nil {
+				if err := treeSession.classify(ctx, &file, now, annotations, presentation); err != nil {
+					processing.err = err
+					return
+				}
+			} else if task.needsLabels && presentation != nil && !file.presentation.ready {
 				presentation.apply(ctx, &file, now)
 				annotations.refreshLabels(&file, now)
-				if snapshots != nil {
-					snapshots[path] = file
-				}
 			}
-			entry := searchEntry{full: file.path, folded: file.foldedPath, file: file, now: now}
+			entry := searchEntry{full: file.path, folded: file.foldedPath, file: file, now: now, depth: depth, findPath: findPath}
 			if !task.node.matches(entry) || seen[path] {
 				return
 			}
-			if seen != nil {
-				seen[path] = true
-			}
 			if presentation != nil && !file.presentation.ready {
 				presentation.apply(ctx, &file, now)
+			}
+			if snapshots != nil {
+				snapshots[path] = file
+			}
+			if seen != nil {
+				seen[path] = true
 			}
 			if sink != nil {
 				sink.append(file)
@@ -549,10 +609,30 @@ func (plan *queryPlan) scanDirect(ctx context.Context, changes *fileChanges, pre
 				if info.IsDir() && !scope.tree {
 					continue
 				}
-				batch.add(scanQueryFiles(ctx, scope.path, task.node, excluded, consume))
+				batch.add(scanQueryFiles(ctx, scope.path, task.node, excluded, consume, task.target.prunesDirectory))
 			}
 		} else if task.target.rule.Entry != "directory" {
-			batch = streamWithFind(ctx, task.target.findRoot, task.find, fileFilter{}, consume)
+			task.find.trackDepth = hasDepth
+			if plan.tree == nil && sink != nil && sink.checkpoint != nil && !task.needsLabels && !queryNeedsDirectorySize(task.node) {
+				task.find.previewDirectory = func(file fileEntry, depth int, findPath string) {
+					annotations.apply(&file, now)
+					entry := searchEntry{full: file.path, folded: file.foldedPath, file: file, now: now, depth: depth, findPath: findPath}
+					if task.node.matches(entry) && !seen[file.path] {
+						if presentation != nil {
+							presentation.apply(ctx, &file, now)
+						}
+						sink.append(file)
+					}
+				}
+				task.find.previewReady = sink.checkpoint
+			}
+			batch = streamWithFind(ctx, task.target.findRoot, task.find, fileFilter{}, func(file fileEntry, depth int, findPath string) {
+				candidateDepth = depth
+				candidateFindPath = findPath
+				consume(file)
+				candidateDepth = -1
+				candidateFindPath = ""
+			})
 		} else {
 			allowed := map[string]bool{}
 			paths, findErr := findQueryPaths(ctx, task.target.findRoot, task.find)
@@ -607,6 +687,7 @@ func (plan *queryPlan) scanDirect(ctx context.Context, changes *fileChanges, pre
 			consume(file)
 		}
 		batch.skipped += processing.skipped
+		batch.err = errors.Join(batch.err, processing.err)
 		if batch.firstErr == nil {
 			batch.firstErr = processing.firstErr
 		}
@@ -656,11 +737,28 @@ func (plan *queryPlan) scanDirect(ctx context.Context, changes *fileChanges, pre
 	} else if !result.partial {
 		plan.rawValid = false
 	}
-	result = collapseDirectoryEntries(result)
+	if !plan.keepChildren {
+		result = collapseDirectoryEntries(result)
+	}
 	if presentation != nil {
 		finalizePresentations(result.files)
 	}
 	return result
+}
+
+func queryNeedsDirectorySize(node *searchNode) bool {
+	if node == nil {
+		return false
+	}
+	if node.token.mode == "size" {
+		return true
+	}
+	for _, child := range node.children {
+		if queryNeedsDirectorySize(child) {
+			return true
+		}
+	}
+	return false
 }
 func canonicalQueryPath(path string, parents map[string]string) (string, error) {
 	absolute, err := filepath.Abs(path)
@@ -707,6 +805,20 @@ func (plan *queryPlan) explain(out io.Writer) error {
 		return err
 	}
 	fmt.Fprintf(out, tr("查询：%s\n原生 find 条件与查询整体 AND 组合。\n"), plan.query)
+	if plan.tree != nil {
+		ids := make([]string, 0, len(plan.tree.Nodes))
+		for id := range plan.tree.Nodes {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		fmt.Fprintln(out, tr("递归规则：各节点 query 独立，按来源 OR；聚合仅组织视图。"))
+		for _, id := range ids {
+			node := plan.tree.Nodes[id]
+			if node.Spec.Query != "" {
+				fmt.Fprintf(out, "  %s: %s\n", safeText(id), safeText(node.Spec.Query))
+			}
+		}
+	}
 	for _, err := range plan.resolution.skips {
 		fmt.Fprintf(out, tr("跳过无法访问的来源：%s\n"), safeText(err.Error()))
 	}

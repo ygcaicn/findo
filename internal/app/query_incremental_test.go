@@ -89,6 +89,7 @@ func TestDirectoryThresholdRevealsCachedDescendants(t *testing.T) {
 	writeFixture(t, root, "sibling.txt", "unreported contents")
 	changes := fileChanges{Paths: []string{changed.path}}
 	result := opts.plan.scanChanged(context.Background(), &changes, initial.targets)
+	result = initialFilterResult(t, opts, result)
 	assertScanPaths(t, result, []string{changed.path, sibling.path})
 	for _, file := range result.files {
 		if file.size != 1 {

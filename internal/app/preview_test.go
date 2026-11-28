@@ -290,7 +290,7 @@ func TestPreviewFileActionsFollowTUIRules(t *testing.T) {
 	if m.cursor != 0 {
 		t.Fatal("k must move up")
 	}
-	m, _ = sendPreviewKey(m, "l")
+	m, _ = sendPreviewKey(m, "space")
 	first := m.focusedPath()
 	m, _ = sendPreviewKey(m, "j")
 	second := m.focusedPath()

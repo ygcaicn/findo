@@ -44,12 +44,15 @@ func (selected *rowSelection) clone() *rowSelection {
 }
 
 type selectionRequest struct {
+	tree         *treeIndex
+	treeRefs     []treeRowRef
 	ids          []uint32
 	active       []uint64
 	lower, upper int
 	toggle       bool
 }
 type selectionResult struct {
+	err        error
 	generation uint64
 	selected   *rowSelection
 }
@@ -61,6 +64,10 @@ func (m model) selectionCount() int {
 	return len(m.selected)
 }
 func (m *model) requestSelection(lower, upper int, toggle bool) {
+	if m.treeEnabled() {
+		m.treeSelection(lower, upper, toggle)
+		return
+	}
 	if m.rowOrder == nil || lower < 0 || upper < lower || upper >= m.visibleCount() {
 		return
 	}
@@ -79,6 +86,9 @@ func (m *model) startSelection() tea.Cmd {
 	m.selectionRequest = nil
 	m.selectionWorking = true
 	selected, generation := m.rowSelection.clone(), m.selectionGeneration
+	if request.tree != nil {
+		return treeSelectionCommand(request, selected, generation)
+	}
 	return func() tea.Msg {
 		all := request.toggle
 		if all {
@@ -95,7 +105,7 @@ func (m *model) startSelection() tea.Cmd {
 			}
 		}
 		selected.known = selected.count == 0
-		return selectionResult{generation, selected}
+		return selectionResult{generation: generation, selected: selected}
 	}
 }
 func (m *model) toggleSQLiteSelection(id uint32, size int64) {
@@ -107,6 +117,9 @@ func (m *model) toggleSQLiteSelection(id uint32, size int64) {
 	}
 	was := m.rowSelection.contains(id)
 	m.rowSelection.set(id, !was)
+	if size < 0 {
+		m.rowSelection.known = false
+	}
 	if m.rowSelection.known {
 		if was {
 			m.rowSelection.bytes -= size
@@ -120,7 +133,11 @@ func transferRowSelection(ctx context.Context, old, next *sqliteList, selected *
 	if selected.count == 0 {
 		return result, nil
 	}
-	rows, err := old.work.QueryContext(ctx, `SELECT id,path,size FROM entries WHERE visible=1`)
+	condition := "visible=1"
+	if old.revealCovered {
+		condition = "matched=1 AND visible>=0"
+	}
+	rows, err := old.work.QueryContext(ctx, `SELECT id,path,size,modified,nanos,payload FROM entries WHERE `+condition)
 	if err != nil {
 		return nil, err
 	}
@@ -129,14 +146,26 @@ func transferRowSelection(ctx context.Context, old, next *sqliteList, selected *
 		var id uint32
 		var path string
 		var size int64
-		if err := rows.Scan(&id, &path, &size); err != nil {
+		var seconds, nanos int64
+		var payload []byte
+		if err := rows.Scan(&id, &path, &size, &seconds, &nanos, &payload); err != nil {
 			return nil, err
 		}
 		if selected.contains(id) {
+			before, err := decodeSQLiteEntry(path, size, seconds, nanos, payload)
+			if err != nil {
+				return nil, err
+			}
 			var nextID uint32
-			if err := next.work.QueryRowContext(ctx, `SELECT id FROM entries WHERE path=? AND visible=1`, path).Scan(&nextID); err == nil {
+			if nextIDValue, err := next.idForPath(ctx, path); err == nil {
+				current, err := next.get(ctx, nextIDValue)
+				if err != nil || !sameFileInfo(before.info, current.info) {
+					continue
+				}
+				nextID = nextIDValue
 				result.set(nextID, true)
-				result.bytes += size
+				result.bytes += max(current.size, 0)
+				result.known = result.known && current.size >= 0
 			}
 		}
 	}

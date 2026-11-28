@@ -34,7 +34,7 @@ func TestFileTypeRulesClassifyFilesAcrossRootsAndCompose(t *testing.T) {
 		{"photo,doc", nil, []string{photo.path, text.path, pdf.path}},
 		{"media,photo,audio,video", nil, []string{photo.path, audio.path, video.path}},
 		{"media", []string{"-q", "!.heic !.mov"}, []string{audio.path}},
-		{"media", []string{"-q", "match:*.mov"}, []string{video.path}},
+		{"media", []string{"-q", "imath:*.mov"}, []string{video.path}},
 		{"media", []string{"-iname", "*.mov"}, []string{video.path}},
 	} {
 		t.Run(test.rules+filepath.Join(test.flags...), func(t *testing.T) {

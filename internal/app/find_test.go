@@ -18,8 +18,7 @@ func TestParseFindAndAppOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-type", "f", "-iname", "*.mp4", "-size", "+100M", "-mtime", "+30"}
-	if !reflect.DeepEqual(opts.find.expression, want) || opts.query != "(!.mov) !Library/CloudStorage" || len(opts.filter.include) != 0 {
+	if containsString(opts.find.expression, "-size") || opts.initialQuery != "size:+100M" || !containsString(opts.find.expression, "-mtime") || opts.query != "(!.mov) !Library/CloudStorage" || len(opts.filter.include) != 0 {
 		t.Fatalf("wrong find/app split: %+v", opts)
 	}
 	app, query, err := splitFindArgs([]string{"-EL", root, "(", "-name", "--exclude", "-o", "-newermt", "2026-01-01", ")", "!", "-empty", "-print", "--", "-x"})
