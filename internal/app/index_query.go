@@ -77,6 +77,13 @@ func (plan *queryPlan) scanIndexed(ctx context.Context, changes *fileChanges, ex
 	if err := session.refresh(ctx, changes); err != nil {
 		return scanResult{err: err}
 	}
+	// The inventory deliberately never traverses symlinks. Native -H/-L queries
+	// need a filesystem traversal to include entries beyond that inventory.
+	if plan.native.followsLink(session.roots[0], session.roots[0]) {
+		live := *plan
+		live.index = nil
+		return live.scanChanged(ctx, changes, plan.roots, excluded...)
+	}
 	inventory := &indexInventory{roots: session.trees}
 	ctx = context.WithValue(ctx, indexInventoryKey{}, inventory)
 	ctx = context.WithValue(ctx, directoryMeasurementKey{}, &directoryMeasurements{roots: session.trees})
@@ -258,6 +265,9 @@ func (plan *queryPlan) scanIndexed(ctx context.Context, changes *fileChanges, ex
 func (session *indexSession) attach(opts *options) {
 	opts.index = session
 	opts.plan.index = session
+	if session.kind == indexQuery {
+		return
+	}
 	opts.plan.indexNativeRoots = append([]scanTarget(nil), opts.ruleRoots...)
 	opts.plan.roots = nil
 	for _, root := range session.roots {

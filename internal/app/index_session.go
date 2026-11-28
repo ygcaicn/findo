@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -18,13 +19,18 @@ import (
 
 type indexFile struct {
 	path            string
+	queryKey        string
 	meta            indexMetadata
 	existing        bool
 	lock            *os.File
 	revision, saved uint64
+	nextSave        time.Time
 }
 
 type indexSession struct {
+	kind                        indexKind
+	queryOptions                options
+	queryStore                  *sqliteList
 	mu                          sync.Mutex
 	opMu                        sync.Mutex
 	saveMu                      sync.Mutex
@@ -38,6 +44,7 @@ type indexSession struct {
 	trees                       map[string]*directoryNode
 	volumes                     map[string]string
 	mustBuild                   map[string]bool
+	complete                    map[string]bool
 	since, cursor               uint64
 	loaded, initialized, closed bool
 	host                        string
@@ -48,7 +55,8 @@ func openIndexSession(opts options) (*indexSession, error) {
 		return nil, nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	session := &indexSession{ctx: ctx, cancel: cancel, done: make(chan struct{}), errors: make(chan error, 1), trees: map[string]*directoryNode{}, volumes: map[string]string{}, mustBuild: map[string]bool{}}
+	session := &indexSession{ctx: ctx, cancel: cancel, done: make(chan struct{}), errors: make(chan error, 1), trees: map[string]*directoryNode{}, volumes: map[string]string{}, mustBuild: map[string]bool{}, complete: map[string]bool{}}
+	session.kind, session.queryOptions = opts.indexKind, opts
 	session.host = nativeIndexHostID()
 	if session.host == "" {
 		session.host, _ = os.Hostname()
@@ -90,7 +98,7 @@ func openIndexSession(opts options) (*indexSession, error) {
 			queries = queries[len(queries)-16:]
 		}
 		meta.Queries = queries
-		file := &indexFile{path: request.path, meta: meta, existing: request.existing, lock: lock, revision: 1}
+		file := &indexFile{path: request.path, queryKey: request.queryKey, meta: meta, existing: request.existing, lock: lock, revision: 1}
 		session.files = append(session.files, file)
 		if request.existing && meta.Host == session.host && meta.Cursor > 0 && meta.Cursor < session.since {
 			session.since, session.cursor = meta.Cursor, meta.Cursor
@@ -142,10 +150,14 @@ func (session *indexSession) refresh(ctx context.Context, changes *fileChanges) 
 					return fmt.Errorf("%s: %w", file.path, err)
 				}
 				for _, root := range meta.Roots {
+					session.mu.Lock()
 					if _, exists := session.trees[root.Path]; !exists {
+						session.trees = maps.Clone(session.trees)
 						session.trees[root.Path] = trees[root.Path]
 					}
-					if meta.Host != session.host || meta.Platform != runtime.GOOS || meta.Cursor == 0 || root.Volume != session.volumes[root.Path] {
+					session.complete[root.Path] = meta.Complete
+					session.mu.Unlock()
+					if !meta.Complete || meta.Host != session.host || meta.Platform != runtime.GOOS || meta.Cursor == 0 || root.Volume != session.volumes[root.Path] {
 						force[root.Path] = true
 					}
 					current, err := os.Lstat(root.Path)
@@ -178,12 +190,21 @@ func (session *indexSession) refresh(ctx context.Context, changes *fileChanges) 
 	next := make(map[string]*directoryNode, len(session.roots))
 	changed := map[string]bool{}
 	for _, root := range session.roots {
+		if info, err := os.Lstat(root); err != nil {
+			return fmt.Errorf("index root %s: %w", root, err)
+		} else if !info.IsDir() {
+			return fmt.Errorf("index root %s is not a directory", root)
+		}
 		original := session.trees[root]
 		node := original
 		if force[root] {
 			var err error
-			node, err = readDirectoryNode(ctx, root)
-			if err != nil && !os.IsNotExist(err) {
+			if !session.initialized && !session.complete[root] {
+				node, err = readIndexCheckpoint(ctx, root, func(node *directoryNode) { session.checkpoint(root, node) })
+			} else {
+				node, err = readDirectoryNode(ctx, root)
+			}
+			if err != nil {
 				return err
 			}
 			volumes[root] = nativeIndexVolumeID(root)
@@ -198,7 +219,7 @@ func (session *indexSession) refresh(ctx context.Context, changes *fileChanges) 
 					}
 					var err error
 					node, err = readDirectoryNode(ctx, root)
-					if err != nil && !os.IsNotExist(err) {
+					if err != nil {
 						return err
 					}
 					continue
@@ -218,6 +239,9 @@ func (session *indexSession) refresh(ctx context.Context, changes *fileChanges) 
 				}
 			}
 		}
+		if node == nil {
+			return fmt.Errorf("index root %s disappeared during refresh", root)
+		}
 		next[root] = node
 		if node != original || force[root] {
 			changed[root] = true
@@ -233,6 +257,12 @@ func (session *indexSession) refresh(ctx context.Context, changes *fileChanges) 
 	}
 	session.trees, session.initialized = next, true
 	session.volumes = volumes
+	if session.complete == nil {
+		session.complete = map[string]bool{}
+	}
+	for _, root := range session.roots {
+		session.complete[root] = true
+	}
 	session.mustBuild = map[string]bool{}
 	if changes != nil {
 		session.cursor = max(session.cursor, changes.LastID)
@@ -249,11 +279,35 @@ func (session *indexSession) refresh(ctx context.Context, changes *fileChanges) 
 }
 
 func (session *indexSession) save(ctx context.Context) error {
+	return session.saveAt(ctx, time.Time{})
+}
+
+func (session *indexSession) saveAt(ctx context.Context, now time.Time) error {
+	if session.kind == indexQuery {
+		session.mu.Lock()
+		store := session.queryStore
+		dirty := false
+		for _, file := range session.files {
+			dirty = dirty || file.saved != file.revision
+		}
+		session.mu.Unlock()
+		if store == nil || !dirty {
+			return nil
+		}
+		return session.writeQueryStore(ctx, store, true, !now.IsZero())
+	}
 	session.saveMu.Lock()
 	defer session.saveMu.Unlock()
+	session.mu.Lock()
+	closed := session.closed
+	session.mu.Unlock()
+	if closed {
+		return nil
+	}
+	var result error
 	for _, file := range session.files {
 		session.mu.Lock()
-		if !session.initialized || file.saved == file.revision {
+		if len(session.trees) == 0 || file.saved == file.revision || !now.IsZero() && now.Before(file.nextSave) {
 			session.mu.Unlock()
 			continue
 		}
@@ -263,17 +317,25 @@ func (session *indexSession) save(ctx context.Context) error {
 			meta.Roots[index].Volume = session.volumes[meta.Roots[index].Path]
 		}
 		meta.Host, meta.Cursor, meta.Complete = session.host, session.cursor, true
+		for _, root := range meta.Roots {
+			meta.Complete = meta.Complete && session.complete[root.Path]
+		}
 		meta.UpdatedAt = time.Now().UTC()
 		trees := session.trees
 		session.mu.Unlock()
-		if err := writeIndex(ctx, file.path, meta, trees); err != nil {
-			return fmt.Errorf("%s: %w", file.path, err)
-		}
+		started := time.Now()
+		err := writeIndex(ctx, file.path, meta, trees)
 		session.mu.Lock()
-		file.saved, file.meta = revision, meta
+		file.nextSave = time.Now().Add(max(30*time.Second, 10*time.Since(started)))
+		if err == nil {
+			file.saved = revision
+		}
 		session.mu.Unlock()
+		if err != nil {
+			result = errors.Join(result, fmt.Errorf("%s: %w", file.path, err))
+		}
 	}
-	return nil
+	return result
 }
 
 func (session *indexSession) autosave() {
@@ -285,7 +347,7 @@ func (session *indexSession) autosave() {
 		case <-session.ctx.Done():
 			return
 		case <-ticker.C:
-			if err := session.save(session.ctx); err != nil && !errors.Is(err, context.Canceled) {
+			if err := session.saveAt(session.ctx, time.Now()); err != nil && !errors.Is(err, context.Canceled) {
 				select {
 				case session.errors <- err:
 				default:
@@ -324,9 +386,13 @@ func (session *indexSession) Close() error {
 		session.mu.Unlock()
 		return nil
 	}
-	session.closed = true
 	session.mu.Unlock()
 	err := session.save(context.Background())
+	session.saveMu.Lock()
+	defer session.saveMu.Unlock()
+	session.mu.Lock()
+	session.closed = true
+	session.mu.Unlock()
 	for _, file := range session.files {
 		err = errors.Join(err, file.lock.Close())
 	}

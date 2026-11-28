@@ -367,8 +367,15 @@ func (plan *queryPlan) scan(ctx context.Context, excluded ...string) scanResult 
 
 func (plan *queryPlan) scanChanged(ctx context.Context, changes *fileChanges, previous []scanTarget, excluded ...string) scanResult {
 	if plan.index != nil {
+		if plan.index.kind == indexQuery {
+			return plan.scanQueryIndex(ctx, changes, excluded...)
+		}
 		return plan.scanIndexed(ctx, changes, excluded...)
 	}
+	return plan.scanDirect(ctx, changes, previous, excluded...)
+}
+
+func (plan *queryPlan) scanDirect(ctx context.Context, changes *fileChanges, previous []scanTarget, excluded ...string) scanResult {
 	result := scanResult{targets: []scanTarget{}}
 	sink, _ := ctx.Value(sqliteSinkKey{}).(*sqliteListWriter)
 	if plan.resolution == nil || plan.scanned {
@@ -476,6 +483,9 @@ func (plan *queryPlan) scanChanged(ctx context.Context, changes *fileChanges, pr
 		}
 		var processing scanResult
 		consume := func(file fileEntry) {
+			if ignore, ok := ctx.Value(indexIgnoreKey{}).(func(string) bool); ok && ignore(file.path) {
+				return
+			}
 			path, pathErr := file.path, error(nil)
 
 			if !task.canonicalPaths {

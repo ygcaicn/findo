@@ -68,7 +68,22 @@ func (m model) View() string {
 	if m.startupCached && m.sqliteStats != nil {
 		stats := *m.sqliteStats
 		stats.rank = m.cursor
-		stats.visible = len(m.visible)
+		// Cached totals describe the saved query; edits filter only loaded rows.
+		if m.query != m.appliedQuery {
+			stats.visible = len(m.visible)
+		}
+		stats.selected, stats.selectedBytes, stats.selectedVisible = len(m.selected), 0, 0
+		stats.selectedBytesKnown = true
+		for path := range m.selected {
+			if index, ok := m.pathIndex[path]; ok {
+				stats.selectedBytes += m.files[index].size
+				if index < len(m.visibility) && m.visibility[index] {
+					stats.selectedVisible++
+				}
+			} else {
+				stats.selectedBytesKnown = false
+			}
+		}
 		m.sqliteStats = &stats
 	}
 	if m.width < minimumWidth || m.height < minimumHeight {
@@ -97,7 +112,6 @@ func (m model) View() string {
 	}
 	selectedVisible := 0
 	visibleDirectories := m.visibleDirectoryCount
-	visibleFiles := len(m.visible) - visibleDirectories
 	for path := range m.selected {
 		if index, ok := m.pathIndex[path]; ok {
 			selectedBytes += m.files[index].size
@@ -110,6 +124,10 @@ func (m model) View() string {
 	if m.sqliteStats != nil {
 		visible, totalCount = m.sqliteStats.visible, m.sqliteStats.total
 	}
+	if m.startupCached && m.query == "" {
+		visibleDirectories = m.directoryCount
+	}
+	visibleFiles := max(0, visible-visibleDirectories)
 	summary := fmt.Sprintf("%d/%d %s · %s · %s", visible, totalCount, entryLabel, formatBytes(total), m.sort)
 	if entryLabel == tr("项") && (m.sqliteStats == nil || m.query == "") {
 		summary += fmt.Sprintf(tr(" · 文件 %d · 目录 %d"), visibleFiles, visibleDirectories)

@@ -19,6 +19,13 @@ import (
 
 const indexMagic = "FINDOFO\x01"
 
+type indexKind string
+
+const (
+	indexRoot  indexKind = "root"
+	indexQuery indexKind = "query"
+)
+
 type indexRootMetadata struct {
 	Path   string `json:"path"`
 	Volume string `json:"volume,omitempty"`
@@ -31,6 +38,8 @@ type indexQueryMetadata struct {
 	UsedAt      time.Time `json:"used_at"`
 }
 type indexMetadata struct {
+	Kind        indexKind            `json:"kind,omitempty"`
+	QueryKey    string               `json:"query_key,omitempty"`
 	Origin      indexQueryMetadata   `json:"origin"`
 	Version     int                  `json:"version"`
 	Application string               `json:"application"`
@@ -44,6 +53,14 @@ type indexMetadata struct {
 	Entries     uint64               `json:"entries"`
 	Complete    bool                 `json:"complete"`
 	Preview     *indexPreview        `json:"preview,omitempty"`
+}
+
+// Indexes written before the mode split contain complete root inventories.
+func (meta indexMetadata) kind() indexKind {
+	if meta.Kind == "" {
+		return indexRoot
+	}
+	return meta.Kind
 }
 
 func readIndexHeader(reader io.Reader) (indexMetadata, error) {
@@ -69,8 +86,11 @@ func readIndexHeader(reader io.Reader) (indexMetadata, error) {
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return meta, err
 	}
-	if meta.Version != 1 || !meta.Complete || len(meta.Roots) == 0 || meta.Entries > 100_000_000 {
-		return meta, fmt.Errorf("unsupported or incomplete .fo index")
+	if meta.Version != 1 || len(meta.Roots) == 0 || meta.Entries > 100_000_000 {
+		return meta, fmt.Errorf("unsupported .fo index")
+	}
+	if meta.kind() != indexRoot && meta.kind() != indexQuery || meta.kind() == indexQuery && meta.QueryKey == "" {
+		return meta, fmt.Errorf("invalid .fo index mode")
 	}
 	seen := map[string]bool{}
 	for _, root := range meta.Roots {
@@ -137,6 +157,53 @@ func writeIndex(ctx context.Context, path string, meta indexMetadata, roots map[
 	for _, root := range meta.Roots {
 		meta.Entries += countIndexNodes(roots[root.Path])
 	}
+	return writeIndexContent(ctx, path, meta, func(encoder *indexEncoder) error {
+		for rootID, root := range meta.Roots {
+			previous := ""
+			var previousInode uint64
+			var emit func(string, *directoryNode)
+			emit = func(relative string, node *directoryNode) {
+				if node == nil || encoder.err != nil {
+					return
+				}
+				if err := ctx.Err(); err != nil {
+					encoder.err = err
+					return
+				}
+				prefix := 0
+				for prefix < len(previous) && prefix < len(relative) && previous[prefix] == relative[prefix] {
+					prefix++
+				}
+				encoder.u(uint64(rootID))
+				encoder.u(uint64(prefix))
+				encoder.text(relative[prefix:])
+				previous = relative
+				encoder.u(uint64(node.info.Mode()))
+				encoder.i(node.info.Size())
+				device, inode, _ := fileIdentity(node.info)
+				encoder.u(device)
+				encoder.i(int64(inode - previousInode))
+				previousInode = inode
+				times := searchFileTimes(node.info)
+				for _, stamp := range []time.Time{node.info.ModTime(), times.access, times.change, times.birth} {
+					encoder.stamp(stamp, meta.CreatedAt.Unix())
+				}
+				names := make([]string, 0, len(node.children))
+				for name := range node.children {
+					names = append(names, name)
+				}
+				slices.Sort(names)
+				for _, name := range names {
+					emit(filepath.Join(relative, name), node.children[name])
+				}
+			}
+			emit("", roots[root.Path])
+		}
+		return encoder.err
+	})
+}
+
+func writeIndexContent(ctx context.Context, path string, meta indexMetadata, emit func(*indexEncoder) error) error {
 	data, err := json.Marshal(meta)
 	if err != nil {
 		return err
@@ -168,47 +235,10 @@ func writeIndex(ctx context.Context, path string, meta indexMetadata, roots map[
 	}
 	defer compressed.Close()
 	encoder := &indexEncoder{writer: compressed}
-	for rootID, root := range meta.Roots {
-		previous := ""
-		var previousInode uint64
-		var emit func(string, *directoryNode)
-		emit = func(relative string, node *directoryNode) {
-			if node == nil || encoder.err != nil {
-				return
-			}
-			if err := ctx.Err(); err != nil {
-				encoder.err = err
-				return
-			}
-			prefix := 0
-			for prefix < len(previous) && prefix < len(relative) && previous[prefix] == relative[prefix] {
-				prefix++
-			}
-			encoder.u(uint64(rootID))
-			encoder.u(uint64(prefix))
-			encoder.text(relative[prefix:])
-			previous = relative
-			encoder.u(uint64(node.info.Mode()))
-			encoder.i(node.info.Size())
-			device, inode, _ := fileIdentity(node.info)
-			encoder.u(device)
-			encoder.i(int64(inode - previousInode))
-			previousInode = inode
-			times := searchFileTimes(node.info)
-			for _, stamp := range []time.Time{node.info.ModTime(), times.access, times.change, times.birth} {
-				encoder.stamp(stamp, meta.CreatedAt.Unix())
-			}
-			names := make([]string, 0, len(node.children))
-			for name := range node.children {
-				names = append(names, name)
-			}
-			slices.Sort(names)
-			for _, name := range names {
-				emit(filepath.Join(relative, name), node.children[name])
-			}
-		}
-		emit("", roots[root.Path])
+	if err := emit(encoder); err != nil {
+		return err
 	}
+
 	if encoder.err != nil {
 		return encoder.err
 	}
@@ -287,6 +317,9 @@ func loadIndex(ctx context.Context, path string) (indexMetadata, map[string]*dir
 	meta, err := readIndexHeader(file)
 	if err != nil {
 		return meta, nil, err
+	}
+	if meta.kind() != indexRoot {
+		return meta, nil, fmt.Errorf("query results are not a complete root index")
 	}
 	compressed, err := zstd.NewReader(file, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(128<<20))
 	if err != nil {

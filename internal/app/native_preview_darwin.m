@@ -222,6 +222,10 @@ static NSString *FCSelectingKey(NSString *key) {
         @"mode" : self.mode ?: @"quicklook",
         @"pid" : @(getpid())
     } mutableCopy];
+    if (self.url) {
+        const char *path = self.url.fileSystemRepresentation;
+        event[@"path_bytes"] = [[NSData dataWithBytes:path length:strlen(path)] base64EncodedStringWithOptions:0];
+    }
     if (self.hasWindowFrame) {
         NSRect frame = self.windowFrame;
         event[@"frame"] = @{
@@ -371,7 +375,16 @@ static NSString *FCSelectingKey(NSString *key) {
         return;
     }
     NSString *path = message[@"path"];
-    if (![message[@"type"] isEqualToString:@"show"] || ![path isKindOfClass:[NSString class]])
+    NSURL *rawURL = nil;
+    if ([message[@"path_bytes"] isKindOfClass:[NSString class]]) {
+        NSData *raw = [[[NSData alloc] initWithBase64EncodedString:message[@"path_bytes"] options:0] autorelease];
+        if (raw.length && !memchr(raw.bytes, 0, raw.length)) {
+            NSMutableData *terminated = [NSMutableData dataWithData:raw];
+            [terminated appendBytes:"\0" length:1];
+            rawURL = [NSURL fileURLWithFileSystemRepresentation:terminated.bytes isDirectory:NO relativeToURL:nil];
+        }
+    }
+    if (![message[@"type"] isEqualToString:@"show"] || (!rawURL && ![path isKindOfClass:[NSString class]]))
         return;
     if (self.shown && !self.updating)
         [self restoreWindowFrame];
@@ -385,7 +398,7 @@ static NSString *FCSelectingKey(NSString *key) {
             self.hasWindowFrame = YES;
         }
     }
-    self.url = [NSURL fileURLWithPath:path];
+    self.url = rawURL ?: [NSURL fileURLWithPath:path];
     self.mode = [message[@"mode"] isEqualToString:@"player"] ? @"player" : @"quicklook";
     BOOL activate = !self.shown;
     BOOL hadKeyWindow = self.panel.isKeyWindow || self.playerWindow.isKeyWindow;
@@ -541,6 +554,7 @@ static NSString *FCSelectingKey(NSString *key) {
             @"type" : @"show",
             @"id" : @(self.requestID),
             @"path" : self.url.path,
+            @"path_bytes" : [[NSData dataWithBytes:self.url.fileSystemRepresentation length:strlen(self.url.fileSystemRepresentation)] base64EncodedStringWithOptions:0],
             @"mode" : @"player"
         }];
         return YES;

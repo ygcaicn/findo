@@ -229,7 +229,7 @@ func watchPathRelevant(path, scope string, flags uint32, dependencies []string) 
 }
 
 func watchDependencies(opts options) []string {
-	if opts.index != nil || opts.plan == nil {
+	if opts.index != nil && opts.index.kind != indexQuery || opts.plan == nil {
 		return nil
 	}
 	var dependencies []string
@@ -257,7 +257,7 @@ func watchDependencies(opts options) []string {
 }
 
 func watchExcludesCollectionTree(opts options) bool {
-	if opts.index != nil {
+	if opts.index != nil && opts.index.kind != indexQuery {
 		return false
 	}
 	if opts.collectPath == "" {
@@ -280,7 +280,7 @@ func watchExcludesCollectionTree(opts options) bool {
 // Resolver programs supply only their currently resolved roots; arbitrary
 // external dependencies still require an explicit r refresh.
 func liveWatchScopes(opts options) []string {
-	if opts.index != nil {
+	if opts.index != nil && opts.index.kind != indexQuery {
 		return opts.index.rootPaths()
 	}
 	var scopes []string

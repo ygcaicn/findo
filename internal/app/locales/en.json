@@ -1,5 +1,6 @@
 {
   "启动时开启文件变更自动刷新；默认关闭，Shift+R 切换": "Enable file-change auto-refresh at startup; off by default, toggle with Shift+R",
+  "包含云存储；默认隐式添加 !Library/CloudStorage 查询条件": "Include cloud storage; queries implicitly add !Library/CloudStorage by default",
   "自动刷新已关闭，按 Shift+R 开启": "Auto-refresh disabled; press Shift+R to enable",
   "自动刷新已开启，按 Shift+R 关闭": "Auto-refresh enabled; press Shift+R to disable",
   "当前构建不支持自动刷新，按 r 手动刷新": "This build does not support auto-refresh; press r to refresh manually",
@@ -14,7 +15,7 @@
   " · 跳转步数：%d": " · Jump count: %d",
   "自动保存/加载索引；省略路径时按扫描根生成 .fo，可重复": "Save/load indexes automatically; omit the path to generate .fo files per root; repeatable",
   "没有可建立索引的扫描根": "No scan roots available for indexing",
-  "目录不在索引根中：%s；请使用新的 .fo 路径或 --index": "Directory is outside the index roots: %s; use a new .fo path or --index",
+  "目录不在索引根中：%s；请使用新的 .fo 路径或 --index-root": "Directory is outside the index roots: %s; use a new .fo path or --index-root",
   "索引保存失败：%v": "Failed to save index: %v",
   "\n索引：%s · %s\n": "\nIndex: %s · %s\n",
   "\n索引：%s · 未保存\n": "\nIndex: %s · not saved\n",
@@ -256,7 +257,7 @@
   "此构建未包含原生预览，请使用 CGO_ENABLED=1 go build 或 make build": "Native preview is unavailable; use CGO_ENABLED=1 go build or make build",
   "没有匹配的扫描目录。": "No source roots matched.",
   "没有匹配的文件；r 重新扫描，Esc 清除搜索": "No matching files; r to rescan, Esc to clear search",
-  "没有可撤回的移动；本次运行最多保留 100 步": "No moves to undo; up to 100 steps are kept per session",
+  "没有可撤回的移动；最多保留最近 100 步": "No moves to undo; the latest 100 steps are retained",
   "点击表头          按大小 / 修改日期 / 文件名排序，再点切换升降序": "Column headers    Sort by size / modified / name; click again to reverse",
   "目录名及项目标识必须是单个名称模式：%q": "Directory names and project markers must be single-name patterns: %q",
   "目录名和项目标识字段需要 project 范围": "Directory names and project markers require project scope",
@@ -385,5 +386,9 @@
   "安装脚本 SHA-256 校验失败，未执行更新": "Installer SHA-256 verification failed; update was not executed",
   "正在更新 findo：%s → %s\n": "Updating findo: %s → %s\n",
   "自动更新失败：%w": "Automatic update failed: %w",
-  "更新完成：findo %s\n": "Updated to findo %s\n"
+  "更新完成：findo %s\n": "Updated to findo %s\n",
+  "保存/加载当前查询的完整匹配结果；省略路径时按根和查询生成 .fo": "Save/load all matches for the current query; omit the path to name .fo by roots and query",
+  "保存/加载来源根的完整元数据索引；省略路径时按根生成 .fo，可重复": "Save/load complete source-root metadata; omit the path to name .fo by root; repeatable",
+  "不能同时使用 --index 和 --index-root": "--index and --index-root are mutually exclusive",
+  "索引类型与参数不符：%s；完整根索引使用 --index-root，查询结果索引使用 --index": "Index mode mismatch: %s; use --index-root for complete roots or --index for query results"
 }

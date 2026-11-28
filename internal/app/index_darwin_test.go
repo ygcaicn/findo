@@ -24,7 +24,7 @@ func TestIndexReplaysChangesAfterReopen(t *testing.T) {
 	old := writeFixture(t, root, "old.txt", "old")
 	hidden := writeFixture(t, root, "hidden.bin", "old")
 	path := filepath.Join(root, "checkpoint.fo")
-	opts, session := openTestIndex(t, root, "--index", path, "-q", ".txt")
+	opts, session := openTestIndex(t, root, "--index-root", path, "-q", ".txt")
 	assertScanPaths(t, opts.plan.scan(context.Background()), []string{old.path})
 	if err := session.Close(); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestIndexReplaysChangesAfterReopen(t *testing.T) {
 	if output, err := exec.Command("/bin/rm", old.path).CombinedOutput(); err != nil {
 		t.Fatalf("remove fixture: %s %v", output, err)
 	}
-	loaded, reused := openTestIndex(t, "--index", path, "-q", ".txt")
+	loaded, reused := openTestIndex(t, "--index-root", path, "-q", ".txt")
 	watcher, err := newLiveWatcher(loaded)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestIndexNativeWatchIgnoresOwnSave(t *testing.T) {
 	root := nativeWatchTempDir(t)
 	writeFixture(t, root, "one.txt", "data")
 	path := filepath.Join(root, "inside.fo")
-	opts, session := openTestIndex(t, root, "--index", path)
+	opts, session := openTestIndex(t, root, "--index-root", path)
 	opts.plan.scan(context.Background())
 	source, err := newNativeWatchFrom([]string{root}, ^uint64(0), true)
 	if err != nil {

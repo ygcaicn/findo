@@ -74,6 +74,23 @@ func (m model) scanPaged(changes *fileChanges) scanResult {
 			writer.tx.Rollback()
 			writer.insert.Close()
 		}
+		if collector != nil && m.opts.index != nil && m.opts.index.kind == indexQuery {
+			// Committed scan batches remain useful after cancellation. Incomplete
+			// writes preserve an existing complete query snapshot.
+			if err := m.opts.index.writeQueryStore(context.Background(), store, false, false); err != nil {
+				select {
+				case m.opts.index.errors <- err:
+				default:
+				}
+			}
+		}
+		if session := m.opts.index; session != nil && session.kind == indexQuery {
+			session.mu.Lock()
+			if session.queryStore == store {
+				session.queryStore = nil
+			}
+			session.mu.Unlock()
+		}
 		if !reuse && (collector == nil || collector.progress.abandonScanStore(store)) {
 			store.Close()
 		}
@@ -90,7 +107,7 @@ func (m model) scanPaged(changes *fileChanges) scanResult {
 		writer.insert.Close()
 	}()
 	if !reuse && m.rows == nil && m.scanProgress != nil {
-		collector = &scanPreviewCollector{progress: m.scanProgress, writer: writer, ctx: m.scanCtx, generation: m.liveGeneration, firstBatch: max(1, len(m.files))}
+		collector = &scanPreviewCollector{progress: m.scanProgress, writer: writer, ctx: m.scanCtx, generation: m.liveGeneration, firstBatch: max(1, len(m.files)), index: m.opts.index}
 		collector.progress.registerScanStore(store)
 		writer.observe = func(file fileEntry) error {
 			err := collector.append(file)
@@ -156,6 +173,12 @@ func (m model) scanPaged(changes *fileChanges) scanResult {
 	if err := store.collapseDirectories(ctx); err != nil {
 		closeFailed()
 		return scanResult{err: err}
+	}
+	if session := m.opts.index; session != nil && session.kind == indexQuery && result.skipped == 0 {
+		if err := session.saveQueryStore(ctx, store); err != nil {
+			closeFailed()
+			return scanResult{err: err}
+		}
 	}
 	if m.listProgress != nil {
 		m.listProgress.phase.Store(1)
@@ -278,6 +301,7 @@ func (m *model) applyPagedResult(result scanResult) tea.Cmd {
 func (m model) sqliteView() string {
 	frame := m
 	frame.rows = nil
+	frame.startupCached = false
 	frame.rowOrder = nil
 	frame.files = nil
 	frame.visible = nil
@@ -286,6 +310,8 @@ func (m model) sqliteView() string {
 	frame.selected = map[string]bool{}
 	frame.offset = 0
 	frame.cursor = m.cursor - m.offset
+	// Only the unfiltered global directory count is known without another query.
+	frame.visibleDirectoryCount = m.directoryCount
 	frame.sqliteStats = &sqliteViewStats{total: m.totalCount(), visible: m.visibleCount(), rank: m.cursor, selected: m.selectionCount(), selectedVisible: -1, selectedBytesKnown: m.rowSelection == nil || m.rowSelection.known}
 	if m.rowSelection != nil {
 		frame.sqliteStats.selectedBytes = m.rowSelection.bytes

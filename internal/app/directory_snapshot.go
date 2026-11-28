@@ -91,6 +91,9 @@ func updateDirectoryNode(ctx context.Context, node *directoryNode, path string, 
 		return nil, err
 	}
 	if node == nil || !sameFileInfo(node.info, info) || !info.IsDir() {
+		if node != nil && !info.IsDir() && unchangedIndexInfo(node.info, info) {
+			return node, nil
+		}
 		return readDirectoryNode(ctx, path)
 	}
 	copy := &directoryNode{info: compactFileInfo(info, node.info.Name()), children: make(map[string]*directoryNode, len(node.children))}
@@ -134,7 +137,21 @@ func updateDirectoryNode(ctx context.Context, node *directoryNode, path string, 
 		}
 	}
 	copy.summarize()
+	if unchangedIndexInfo(node.info, copy.info) && len(node.children) == len(copy.children) {
+		unchanged := true
+		for name, child := range node.children {
+			unchanged = unchanged && copy.children[name] == child
+		}
+		if unchanged {
+			return node, nil
+		}
+	}
 	return copy, nil
+}
+
+func unchangedIndexInfo(a, b fs.FileInfo) bool {
+	return sameFileInfo(a, b) && a.Mode() == b.Mode() && a.Size() == b.Size() &&
+		a.ModTime().Equal(b.ModTime()) && searchFileTimes(a).change.Equal(searchFileTimes(b).change)
 }
 
 type directoryMeasurements struct{ roots map[string]*directoryNode }

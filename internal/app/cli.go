@@ -16,7 +16,7 @@ import (
 )
 
 // Release builds override this value with -ldflags -X.
-var version = "0.8.1"
+var version = "0.9.0"
 
 type options struct {
 	autoRefresh      bool
@@ -24,6 +24,8 @@ type options struct {
 	maxMemory        int64
 	index            *indexSession
 	indexRequests    []indexRequest
+	indexKind        indexKind
+	indexKey         string
 	originalArgs     []string
 	root             string
 	filter           fileFilter
@@ -60,18 +62,22 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 	flags.SetOutput(out)
 	flags.SortFlags = false
 	var queries []string
-	var help, showVersion, listRules, explain, autoRefresh bool
+	var help, showVersion, listRules, explain, autoRefresh, includeCloud bool
 	var collectPath string
 	var rulesFiles []string
 	var indexValues []string
+	var rootIndexValues []string
 	var memoryBudget string
 	var iconMode, requestedLanguage string
 	flags.StringVarP(&collectPath, "collect", "c", "", tr("收集目录；默认桌面 collect_YYYYMMDD.HHMMSS，首次按 c 创建"))
-	flags.StringArrayVar(&indexValues, "index", nil, tr("自动保存/加载索引；省略路径时按扫描根生成 .fo，可重复"))
+	flags.StringArrayVar(&indexValues, "index", nil, tr("保存/加载当前查询的完整匹配结果；省略路径时按根和查询生成 .fo"))
 	flags.Lookup("index").NoOptDefVal = indexAuto
+	flags.StringArrayVar(&rootIndexValues, "index-root", nil, tr("保存/加载来源根的完整元数据索引；省略路径时按根生成 .fo，可重复"))
+	flags.Lookup("index-root").NoOptDefVal = indexAuto
 	flags.StringVar(&memoryBudget, "max-memory", "", tr("Go 运行时软内存预算，例如 3GiB；默认遵循 GOMEMLIMIT，不修改 GOGC"))
 	flags.BoolVar(&autoRefresh, "auto-refresh", false, tr("启动时开启文件变更自动刷新；默认关闭，Shift+R 切换"))
 	flags.StringArrayVarP(&queries, "query", "q", nil, tr("查询表达式；支持 rule:、size:、时间、or、! 和括号；重复按 AND 组合"))
+	flags.BoolVar(&includeCloud, "include-cloud", false, tr("包含云存储；默认隐式添加 !Library/CloudStorage 查询条件"))
 	flags.BoolVar(&explain, "explain", false, tr("显示扫描目录、find 参数与补充判断，不进入 TUI"))
 	flags.StringArrayVar(&rulesFiles, "rules-file", nil, tr("加载 YAML/JSON 规则和展示配置，可重复；默认读取 ~/.config/findo/rules.yaml"))
 	flags.StringVar(&iconMode, "icons", "emoji", tr("图标模式：emoji、text 或 none"))
@@ -89,6 +95,8 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 		fmt.Fprintln(out, "      findo ~/Program -q '(rule:node_modules or rule:venv) size:+100M'")
 		fmt.Fprintln(out, "      findo ~/Downloads -iname '*.mp4' -size +100M -q '!backup'")
 		fmt.Fprintln(out, "      findo ~/Downloads -q 'rule:doc or rule:wework' --explain")
+		fmt.Fprintln(out, "      findo ~ --index-root -q 'rule:doc'")
+		fmt.Fprintln(out, "      findo ~ --index -q 'rule:doc'")
 		fmt.Fprintln(out, "      findo --list-rules")
 		fmt.Fprintln(out, tr("\n原生 find 条件与整个 query 按 AND 组合，包含固定路径的规则分支。"))
 		fmt.Fprintln(out, tr("正则、目录汇总大小等由补充判断保证与列表搜索一致。"))
@@ -136,9 +144,25 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 		printAppPresets(out, presets)
 		return options{}, true, nil
 	}
-	indexRequests, inputRoots, loadedRoots, autoIndex, err := splitIndexInputs(indexValues, flags.Args())
+	if len(indexValues) > 0 && len(rootIndexValues) > 0 {
+		return options{}, false, fmt.Errorf("%s", tr("不能同时使用 --index 和 --index-root"))
+	}
+	kind := indexQuery
+	values := indexValues
+	if len(rootIndexValues) > 0 {
+		kind, values = indexRoot, rootIndexValues
+	}
+	indexRequests, inputRoots, loadedRoots, autoIndex, err := splitIndexInputs(values, flags.Args())
 	if err != nil {
 		return options{}, false, err
+	}
+	if len(values) == 0 && len(indexRequests) > 0 {
+		kind = indexRequests[0].meta.kind()
+	}
+	for _, request := range indexRequests {
+		if request.existing && request.meta.kind() != kind {
+			return options{}, false, fmt.Errorf(tr("索引类型与参数不符：%s；完整根索引使用 --index-root，查询结果索引使用 --index"), request.path)
+		}
 	}
 	expression := ""
 	for _, value := range queries {
@@ -146,6 +170,13 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 			expression = value
 		} else {
 			expression = "(" + expression + ") (" + value + ")"
+		}
+	}
+	if !includeCloud {
+		if strings.TrimSpace(expression) == "" {
+			expression = "!Library/CloudStorage"
+		} else {
+			expression = "(" + expression + ") !Library/CloudStorage"
 		}
 	}
 	plan, err := newQueryPlan(expression, catalog, native)
@@ -164,6 +195,7 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 		}
 	}
 	opts := options{presentation: presenter, icons: iconMode, configFiles: configuration.Files, find: native, query: expression, plan: plan, catalog: catalog, explain: explain, startedAt: startedAt, ruleRoots: plan.roots}
+	opts.indexKind = kind
 	opts.maxMemory = maximumMemory
 	opts.autoRefresh = autoRefresh
 	parsed, _ := parseListSearchWithRules(expression, catalog)
@@ -172,7 +204,7 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 	for _, request := range indexRequests {
 		loadedIndex = loadedIndex && request.existing
 	}
-	if loadedIndex {
+	if loadedIndex && kind == indexRoot {
 		// Explicit .fo roots define the boundary. Discover rule projects against
 		// the loaded inventory in the background, after the cached first screen.
 		opts.targets = append([]scanTarget(nil), loadedRoots...)
@@ -197,9 +229,6 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 	if len(opts.targets) == 0 && len(plan.roots) > 0 {
 		opts.root, opts.findRoot = plan.roots[0].root, plan.roots[0].findRoot
 	}
-	if err := configureIndexOptions(&opts, indexRequests, autoIndex, inputRoots, args); err != nil {
-		return options{}, false, err
-	}
 	opts.collectExplicit = flags.Changed("collect")
 	if opts.collectExplicit {
 		opts.collectPath, err = resolveCollectPath(collectPath)
@@ -207,6 +236,9 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 		opts.collectPath, err = defaultCollectPath(startedAt)
 	}
 	if err != nil {
+		return options{}, false, err
+	}
+	if err := configureIndexOptions(&opts, indexRequests, autoIndex, inputRoots, args); err != nil {
 		return options{}, false, err
 	}
 	configDirectory, err := os.UserConfigDir()
@@ -303,6 +335,7 @@ func Run(args []string, out io.Writer) error {
 		if len(opts.indexRequests) > 0 {
 			for _, request := range opts.indexRequests {
 				fmt.Fprintf(out, "index: %s\n", request.path)
+				fmt.Fprintf(out, "  mode: %s\n", opts.indexKind)
 				if request.existing {
 					fmt.Fprintln(out, "  state: load existing")
 				} else {
@@ -359,6 +392,7 @@ func Run(args []string, out io.Writer) error {
 			command()
 		}
 		if result.rows != nil {
+			err = errors.Join(err, indexes.Close())
 			err = errors.Join(err, result.rows.Close())
 		}
 		_, printErr := fmt.Fprintln(out, result.cleanupSummary())

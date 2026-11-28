@@ -6,6 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -40,6 +43,12 @@ type restoreResult struct {
 }
 
 func validateForRestore(item movedFile) error {
+	if _, err := restoreParent(item.path); err != nil {
+		return err
+	}
+	if _, err := restoreParent(item.storedPath); err != nil {
+		return err
+	}
 	if _, err := os.Lstat(item.path); err == nil {
 		return fmt.Errorf("%s", tr("原位置已有同名文件，未覆盖"))
 	} else if !os.IsNotExist(err) {
@@ -57,29 +66,113 @@ func validateForRestore(item movedFile) error {
 		}
 		return fmt.Errorf(tr("%s中的条目已被替换或发生变化"), location)
 	}
-	return os.MkdirAll(filepath.Dir(item.path), 0o755)
+	return nil
 }
 
 func restoreFiles(items []movedFile) restoreResult {
 	var result restoreResult
-	for start := 0; start < len(items); start += 50 {
+	items = slices.Clone(items)
+	slices.SortStableFunc(items, func(a, b movedFile) int { return pathDepth(a.path) - pathDepth(b.path) })
+	pending := map[string]bool{}
+	for _, item := range items {
+		pending[filepath.Clean(item.path)] = true
+	}
+	for start := 0; start < len(items); {
+		end := start + 1
+		for end < min(start+50, len(items)) && pathDepth(items[end].path) == pathDepth(items[start].path) {
+			end++
+		}
 		var valid []movedFile
-		for _, item := range items[start:min(start+50, len(items))] {
-			if err := validateForRestore(item); err != nil {
+		for _, item := range items[start:end] {
+			if restoredAlready(item) {
+				delete(pending, filepath.Clean(item.path))
+				continue
+			}
+			err := validateForRestore(item)
+			for parent := filepath.Dir(item.path); err == nil && parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
+				if pending[parent] {
+					err = fmt.Errorf("parent restore has not succeeded: %s", parent)
+				}
+			}
+			if err != nil {
 				result.failures = append(result.failures, restoreFailure{item, err})
 			} else {
 				valid = append(valid, item)
 			}
 		}
+		start = end
 		if len(valid) == 0 {
 			continue
 		}
 		batch := systemRestore(valid)
+		for _, item := range batch.items {
+			delete(pending, filepath.Clean(item.path))
+		}
 		result.restored = append(result.restored, batch.restored...)
 		result.items = append(result.items, batch.items...)
 		result.failures = append(result.failures, batch.failures...)
 	}
 	return result
+}
+
+func restoredAlready(item movedFile) bool {
+	if _, err := restoreParent(item.path); err != nil {
+		return false
+	}
+	if _, err := restoreParent(item.storedPath); err != nil {
+		return false
+	}
+	if _, err := os.Lstat(item.storedPath); !os.IsNotExist(err) {
+		return false
+	}
+	info, err := os.Lstat(item.path)
+	return err == nil && sameFileInfo(item.info, info)
+}
+
+func pathDepth(path string) int {
+	return strings.Count(filepath.Clean(path), string(filepath.Separator))
+}
+
+// Validation never creates directories. Parent creation is a separate step,
+// after stored identity and pending ancestor restores have been checked.
+func restoreParent(path string) (string, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || strings.ContainsRune(path, 0) {
+		return "", fmt.Errorf("invalid restore path %q", path)
+	}
+	parent := filepath.Dir(restoreSystemPath(path))
+	var ancestors []string
+	for current := parent; current != filepath.Dir(current); current = filepath.Dir(current) {
+		ancestors = append(ancestors, current)
+	}
+	for i := len(ancestors) - 1; i >= 0; i-- {
+		current := ancestors[i]
+		info, err := os.Lstat(current)
+		if os.IsNotExist(err) {
+			continue
+		}
+
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("restore parent is not a real directory: %s", current)
+		}
+	}
+	return parent, nil
+}
+
+// Resolve only macOS's fixed system aliases, never arbitrary symlink parents.
+func restoreSystemPath(path string) string {
+	if runtime.GOOS == "darwin" {
+		for _, prefix := range []string{"/var", "/tmp", "/etc"} {
+			if path == prefix || strings.HasPrefix(path, prefix+"/") {
+				if target, err := os.Readlink(prefix); err == nil && (target == "private"+prefix || target == "/private"+prefix) {
+					return "/private" + path
+				}
+			}
+		}
+	}
+	return path
 }
 
 func (m *model) pushUndo(items []movedFile) {
@@ -100,7 +193,7 @@ func (m model) undoLastMove() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if len(m.undoSteps) == 0 {
-		m.status, m.statusErr = tr("没有可撤回的移动；本次运行最多保留 100 步"), false
+		m.status, m.statusErr = tr("没有可撤回的移动；最多保留最近 100 步"), false
 		return m, nil
 	}
 	index := len(m.undoSteps) - 1

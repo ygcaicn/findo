@@ -20,7 +20,7 @@
   简体中文 · <a href="README.en.md">English</a> · <a href="docs/usage.md">完整用法</a> · <a href="https://github.com/ygcaicn/findo/releases">下载</a>
 </p>
 
-findo 是面向 macOS 的文件查找 CLI / TUI。用查询表达式或原生 `find` 参数找到文件，在按大小排序的列表里打开 Quick Look、连续选择，再移入废纸篓或收集到一个目录。键盘、鼠标和原生预览面板共享操作，最多可撤回本次运行中的 100 步移动。
+findo 是面向 macOS 的文件查找 CLI / TUI。用查询表达式或原生 `find` 参数找到文件，在按大小排序的列表里打开 Quick Look、连续选择，再移入废纸篓或收集到一个目录。键盘、鼠标和原生预览面板共享操作，最多可撤回最近 100 步移动，重新打开相同扫描根后仍可恢复。
 
 软件和 Agent 工作流留下的缓存、依赖与构建产物，用查询和规则集中找出来；有价值的图片、文档与视频，边预览边筛选，收集到明确的位置。可复用的索引，让下次查找有迹可循。
 
@@ -101,11 +101,16 @@ findo ~/Downloads ~/Documents -q 'rule:photo or rule:doc' -c ~/Desktop/collectio
 # 原生 find 条件；--explain 只查看查询计划，不进入交互界面
 findo ~/Downloads -type f -iname '*.mov' -size +100M --explain
 
-# 保存 / 复用索引；加 --auto-refresh 开启文件变更监听
-findo ~/Program --index --auto-refresh
+# 只保存当前查询的全部匹配结果；加 --auto-refresh 开启文件变更监听
+findo ~ --index -q 'rule:doc' --auto-refresh
+
+# 保存完整来源根索引，供不同查询复用
+findo ~/Program --index-root -q 'rule:venv'
 ```
 
 进入列表后按 `/` 输入过滤条件，例如 `size:+500M !backup`。启动与列表共用表达式语法：空格表示 AND，`or`、`!` 和括号可组合条件；`match:` 是通配符，`re:` 是正则，裸词是完整路径子串。列表搜索只过滤已扫描项，`rule:` 不会增加扫描范围。
+
+启动查询默认隐式添加 `!Library/CloudStorage`；传入 `--include-cloud` 取消这项默认排除，例如 `findo ~ --include-cloud -q 'rule:doc'`。
 
 ## 常用操作
 
@@ -125,7 +130,7 @@ findo ~/Program --index --auto-refresh
 
 鼠标支持定位、选择、双击预览、滚动和点击表头排序。预览面板支持同样的浏览、选择、收集、清理与撤回操作；视频可按 `v` 切换播放器。全部快捷键见[完整用法](docs/usage.md#快捷键)。
 
-`c` / `d` 在有选择时处理**全部已选项，包括被搜索隐藏的项**；无选择时处理当前项。收集是移动，省略 `-c` 时首次收集会创建 `~/Desktop/collect_YYYYMMDD.HHMMSS`。撤回只在本次运行有效，恢复时不会覆盖已有同名文件。移入废纸篓后仍占用磁盘，直到用户清空废纸篓。
+`c` / `d` 在有选择时处理**全部已选项，包括被搜索隐藏的项**；无选择时处理当前项。收集是移动，省略 `-c` 时首次收集会创建 `~/Desktop/collect_YYYYMMDD.HHMMSS`。撤回记录按扫描根持久保存，重新打开相同扫描根后仍可恢复最近 100 步；恢复时不会覆盖已有同名文件。移入废纸篓后仍占用磁盘，直到用户清空废纸篓。
 
 ## 内置规则与扩展
 

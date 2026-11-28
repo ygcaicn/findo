@@ -42,14 +42,14 @@ func TestIndexOptionalPathAndStableAutomaticPaths(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	root := incrementalRoot(t)
 	writeFixture(t, root, "one.txt", "x")
-	first := indexTestOptions(t, "--index", root, "-q", ".txt")
-	second := indexTestOptions(t, root, "-q", ".bin size:+1G", "--index")
-	third := indexTestOptions(t, root, "--index=auto", "-name", "*.jpg")
+	first := indexTestOptions(t, "--index-root", root, "-q", ".txt")
+	second := indexTestOptions(t, root, "-q", ".bin size:+1G", "--index-root")
+	third := indexTestOptions(t, root, "--index-root=auto", "-name", "*.jpg")
 	if len(first.indexRequests) != 1 || first.indexRequests[0].path != second.indexRequests[0].path || first.indexRequests[0].path != third.indexRequests[0].path || filepath.Ext(first.indexRequests[0].path) != ".fo" {
 		t.Fatal("automatic index names must depend on roots, not filters")
 	}
 	custom := filepath.Join(incrementalRoot(t), "custom.fo")
-	explicit := indexTestOptions(t, "--index", custom, root, "--lang", "en")
+	explicit := indexTestOptions(t, "--index-root", custom, root, "--lang", "en")
 	if len(explicit.indexRequests) != 1 || explicit.indexRequests[0].path != custom || explicit.targets[0].root != root {
 		t.Fatal("optional path consumed a scan root or another flag")
 	}
@@ -58,7 +58,7 @@ func TestIndexOptionalPathAndStableAutomaticPaths(t *testing.T) {
 
 func TestAutomaticIndexRejectsMissingFixedSource(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	if _, _, err := parseOptions([]string{"--index", "-q", "rule:wework"}, io.Discard); err == nil {
+	if _, _, err := parseOptions([]string{"--index-root", "-q", "rule:wework"}, io.Discard); err == nil {
 		t.Fatal("empty fixed sources need a clear indexing error")
 	}
 }
@@ -69,7 +69,7 @@ func TestIndexStoresUnfilteredRootsAndLoadsWithDifferentQuery(t *testing.T) {
 	binary := writeFixture(t, root, "hidden.bin", "binary")
 	nested := writeFixture(t, root, "nested/private.bin", "private")
 	path := filepath.Join(t.TempDir(), "all.fo")
-	opts, session := openTestIndex(t, root, "--index", path, "-q", ".txt")
+	opts, session := openTestIndex(t, root, "--index-root", path, "-q", ".txt")
 	initial := opts.plan.scan(context.Background())
 	assertScanPaths(t, initial, []string{text.path})
 	if err := session.Close(); err != nil {
@@ -79,7 +79,7 @@ func TestIndexStoresUnfilteredRootsAndLoadsWithDifferentQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if meta.Entries != 5 || meta.Queries[0].Query != ".txt" || meta.Roots[0].Path != root || trees[root].children["hidden.bin"] == nil {
+	if meta.Entries != 5 || meta.Queries[0].Query != opts.query || meta.Roots[0].Path != root || trees[root].children["hidden.bin"] == nil {
 		t.Fatalf("index lost unfiltered data or provenance: %+v", meta)
 	}
 	if nativeWatchSupported {
@@ -89,7 +89,7 @@ func TestIndexStoresUnfilteredRootsAndLoadsWithDifferentQuery(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.Chmod(filepath.Dir(nested.path), 0o700) })
 	}
-	loaded, reused := openTestIndex(t, "--index", path, "-q", ".bin")
+	loaded, reused := openTestIndex(t, "--index-root", path, "-q", ".bin")
 	result := loaded.plan.scan(context.Background())
 	assertScanPaths(t, result, []string{binary.path, nested.path})
 	if nativeWatchSupported {
@@ -106,7 +106,7 @@ func TestIndexStoresUnfilteredRootsAndLoadsWithDifferentQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	meta, err = indexHeader(path)
-	if err != nil || len(meta.Queries) != 2 || meta.Queries[1].Query != ".bin" {
+	if err != nil || len(meta.Queries) != 2 || meta.Queries[1].Query != loaded.query {
 		t.Fatal("query history missing")
 	}
 	var summary bytes.Buffer
@@ -120,7 +120,7 @@ func TestIndexUpdatesFilesHiddenByCurrentFilter(t *testing.T) {
 	text := writeFixture(t, root, "one.txt", "x")
 	hidden := writeFixture(t, root, "hidden.bin", "old")
 	path := filepath.Join(t.TempDir(), "data.fo")
-	opts, session := openTestIndex(t, root, "--index", path, "-q", ".txt")
+	opts, session := openTestIndex(t, root, "--index-root", path, "-q", ".txt")
 	initial := opts.plan.scan(context.Background())
 	writeFixture(t, root, "hidden.bin", "updated binary")
 	changes := fileChanges{Paths: []string{hidden.path}}
@@ -143,16 +143,16 @@ func TestMultipleAutomaticIndexesAndExplicitFiles(t *testing.T) {
 	base := incrementalRoot(t)
 	left := writeFixture(t, base, "left/one.txt", "left")
 	right := writeFixture(t, base, "right/two.txt", "right")
-	opts, session := openTestIndex(t, filepath.Dir(left.path), filepath.Dir(right.path), "--index", "-q", ".txt")
+	opts, session := openTestIndex(t, filepath.Dir(left.path), filepath.Dir(right.path), "--index-root", "-q", ".txt")
 	assertScanPaths(t, opts.plan.scan(context.Background()), []string{left.path, right.path})
 	if len(opts.indexRequests) != 2 {
-		t.Fatal("bare --index must reuse one file per root")
+		t.Fatal("bare --index-root must reuse one file per root")
 	}
 	paths := []string{opts.indexRequests[0].path, opts.indexRequests[1].path}
 	if err := session.Close(); err != nil {
 		t.Fatal(err)
 	}
-	loaded, reused := openTestIndex(t, "--index", paths[0], "--index", paths[1], "-q", ".txt")
+	loaded, reused := openTestIndex(t, "--index-root", paths[0], "--index-root", paths[1], "-q", ".txt")
 	assertScanPaths(t, loaded.plan.scan(context.Background()), []string{left.path, right.path})
 	if err := reused.Close(); err != nil {
 		t.Fatal(err)
@@ -167,7 +167,7 @@ func TestIndexIgnoresOwnFilesAndAtomicTemporaryFiles(t *testing.T) {
 	root := incrementalRoot(t)
 	file := writeFixture(t, root, "keep.txt", "x")
 	input := filepath.Join(strings.TrimPrefix(root, "/private"), "inside.fo")
-	opts, session := openTestIndex(t, root, "--index", input)
+	opts, session := openTestIndex(t, root, "--index-root", input)
 	path := session.files[0].path
 	assertScanPaths(t, opts.plan.scan(context.Background()), []string{file.path})
 	if err := session.save(context.Background()); err != nil {
@@ -197,7 +197,7 @@ func TestIndexFileIdentityAndTimestampRoundTrip(t *testing.T) {
 	root := incrementalRoot(t)
 	file := writeFixture(t, root, "one.txt", "data")
 	path := filepath.Join(t.TempDir(), "identity.fo")
-	opts, session := openTestIndex(t, root, "--index", path)
+	opts, session := openTestIndex(t, root, "--index-root", path)
 	assertScanPaths(t, opts.plan.scan(context.Background()), []string{file.path})
 	if err := session.Close(); err != nil {
 		t.Fatal(err)
@@ -228,7 +228,7 @@ func TestIndexCorruptionAndCancelledSavePreservePreviousFile(t *testing.T) {
 	root := incrementalRoot(t)
 	writeFixture(t, root, "one.txt", "data")
 	path := filepath.Join(t.TempDir(), "valid.fo")
-	opts, session := openTestIndex(t, root, "--index", path)
+	opts, session := openTestIndex(t, root, "--index-root", path)
 	opts.plan.scan(context.Background())
 	if err := session.Close(); err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func TestIndexAutosavesAndLocksConcurrentWriters(t *testing.T) {
 	root := incrementalRoot(t)
 	writeFixture(t, root, "one.txt", "data")
 	path := filepath.Join(t.TempDir(), "auto.fo")
-	opts, _ := openTestIndex(t, root, "--index", path)
+	opts, _ := openTestIndex(t, root, "--index-root", path)
 	opts.plan.scan(context.Background())
 	if other, err := openIndexSession(opts); err == nil {
 		other.Close()
@@ -295,7 +295,7 @@ func TestIndexedCommonNativePredicatesMatchFilesystem(t *testing.T) {
 		args := append([]string{root}, predicates...)
 		plain := indexTestOptions(t, args...)
 		want := plain.plan.scan(context.Background())
-		args = append(args, "--index", filepath.Join(t.TempDir(), "native.fo"))
+		args = append(args, "--index-root", filepath.Join(t.TempDir(), "native.fo"))
 		indexed, _ := openTestIndex(t, args...)
 		var paths []string
 		for _, file := range want.files {
@@ -309,7 +309,7 @@ func TestExistingIndexDoesNotRunSourceResolverBeforeFirstScreen(t *testing.T) {
 	root := incrementalRoot(t)
 	writeFixture(t, root, "visible.txt", "fixture")
 	path := filepath.Join(t.TempDir(), "ready.fo")
-	opts, session := openTestIndex(t, root, "--index", path)
+	opts, session := openTestIndex(t, root, "--index-root", path)
 	if result := opts.plan.scan(context.Background()); result.err != nil {
 		t.Fatal(result.err)
 	}
@@ -320,7 +320,7 @@ func TestExistingIndexDoesNotRunSourceResolverBeforeFirstScreen(t *testing.T) {
 	script := "touch " + shellQuote(marker) + "; printf '%s' " + shellQuote(fmt.Sprintf(`{"paths":[%q]}`, root))
 	command, _ := json.Marshal(script)
 	config := configFixture(t, t.TempDir(), "resolver.yaml", fmt.Sprintf("version: 1\nrules:\n  cached-source:\n    sources:\n      - roots:\n          mode: replace\n          resolver:\n            command: ['/bin/sh', '-c', %s]\n        select: {files: true}\n", command))
-	indexTestOptions(t, "--index", path, "--rules-file", config, "-q", "rule:cached-source")
+	indexTestOptions(t, "--index-root", path, "--rules-file", config, "-q", "rule:cached-source")
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("source discovery delayed cached startup")
 	}
@@ -339,7 +339,7 @@ func TestWeWorkSourceRootsUseIndependentAutomaticIndexes(t *testing.T) {
 		}
 		roots = append(roots, canonical)
 	}
-	opts, session := openTestIndex(t, "--index", "-q", "rule:wework")
+	opts, session := openTestIndex(t, "--index-root", "-q", "rule:wework")
 	if len(opts.indexRequests) != 2 {
 		t.Fatalf("source roots not split: %d", len(opts.indexRequests))
 	}
@@ -355,22 +355,22 @@ func TestWeWorkSourceRootsUseIndependentAutomaticIndexes(t *testing.T) {
 	if err := session.Close(); err != nil {
 		t.Fatal(err)
 	}
-	loaded := indexTestOptions(t, "--index", "-q", "rule:wework !pack")
+	loaded := indexTestOptions(t, "--index-root", "-q", "rule:wework !pack")
 	for i, request := range loaded.indexRequests {
 		if !request.existing || request.path != opts.indexRequests[i].path {
 			t.Fatal("filter changed automatic index files")
 		}
 	}
-	custom := indexTestOptions(t, "--index", filepath.Join(home, "both.fo"), "-q", "rule:wework")
+	custom := indexTestOptions(t, "--index-root", filepath.Join(home, "both.fo"), "-q", "rule:wework")
 	if len(custom.indexRequests) != 1 || len(custom.indexRequests[0].meta.Roots) != 2 {
 		t.Fatal("one explicit .fo must retain both roots")
 	}
 	var output bytes.Buffer
-	if err := Run([]string{"--index", "-q", "reule:wework", "--explain"}, &output); err == nil || !strings.Contains(err.Error(), "rule:") {
+	if err := Run([]string{"--index-root", "-q", "reule:wework", "--explain"}, &output); err == nil || !strings.Contains(err.Error(), "rule:") {
 		t.Fatal("typo did not explain the correct operator")
 	}
 	output.Reset()
-	if err := Run([]string{"--index", "-q", "rule:wework", "--explain"}, &output); err != nil || strings.Count(output.String(), "state: load existing") != 2 {
+	if err := Run([]string{"--index-root", "-q", "rule:wework", "--explain"}, &output); err != nil || strings.Count(output.String(), "state: load existing") != 2 {
 		t.Fatalf("existing index plan: %s %v", output.String(), err)
 	}
 }

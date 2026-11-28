@@ -15,7 +15,7 @@ func TestParseOptionsInterspersedAndRepeatedQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts, done, err := parseOptions([]string{root, "-q", ".mp4 or .zip", "--query", "!backup"}, io.Discard)
-	if err != nil || done || opts.root != root || opts.query != "(.mp4 or .zip) (!backup)" {
+	if err != nil || done || opts.root != root || opts.query != "((.mp4 or .zip) (!backup)) !Library/CloudStorage" {
 		t.Fatalf("opts=%+v done=%v err=%v", opts, done, err)
 	}
 }

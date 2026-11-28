@@ -99,7 +99,7 @@ func compileQueryFind(node *searchNode, directories, absolutePaths bool, catalog
 			args = append(args, compileTypeFilterFind(binding.rule.filter.exclude)...)
 			args = append(args, ")")
 		}
-		return append(args, ")"), binding.rule.Scope == "roots"
+		return append(args, ")"), binding.rule.Scope == "roots" && containsString(binding.rule.Paths, ".")
 	case "type":
 		value := strings.ToLower(token.value)
 		file := value == "f" || value == "file"

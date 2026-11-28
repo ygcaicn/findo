@@ -17,10 +17,20 @@ import (
 type nativeMoveRequest struct {
 	Source      string `json:"source"`
 	Destination string `json:"destination,omitempty"`
+	Secure      bool
 }
 
 func nativeFileOperation(requests []nativeMoveRequest, restore bool) ([]byte, error) {
-	data, err := json.Marshal(requests)
+	type rawRequest struct {
+		Source      []byte `json:"source_bytes"`
+		Destination []byte `json:"destination_bytes,omitempty"`
+		Secure      bool   `json:"secure,omitempty"`
+	}
+	wire := make([]rawRequest, 0, len(requests))
+	for _, request := range requests {
+		wire = append(wire, rawRequest{[]byte(request.Source), []byte(request.Destination), request.Secure})
+	}
+	data, err := json.Marshal(wire)
 	if err != nil {
 		return nil, err
 	}

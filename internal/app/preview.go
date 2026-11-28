@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 type previewStarted struct {
@@ -26,16 +27,17 @@ type previewExited struct {
 }
 
 type previewEvent struct {
-	ID      uint64        `json:"id"`
-	Type    string        `json:"type"`
-	Path    string        `json:"path"`
-	Mode    string        `json:"mode"`
-	Delta   int           `json:"delta"`
-	Key     string        `json:"key"`
-	Message string        `json:"message"`
-	PID     int           `json:"pid"`
-	Frame   *previewFrame `json:"frame,omitempty"`
-	process *previewProcess
+	ID        uint64        `json:"id"`
+	Type      string        `json:"type"`
+	Path      string        `json:"path"`
+	PathBytes []byte        `json:"path_bytes,omitempty"`
+	Mode      string        `json:"mode"`
+	Delta     int           `json:"delta"`
+	Key       string        `json:"key"`
+	Message   string        `json:"message"`
+	PID       int           `json:"pid"`
+	Frame     *previewFrame `json:"frame,omitempty"`
+	process   *previewProcess
 }
 
 // AppKit screen coordinates, including the window's title bar. Keep the last
@@ -60,11 +62,12 @@ func (f *previewFrame) valid() bool {
 }
 
 type previewRequest struct {
-	ID    uint64        `json:"id"`
-	Type  string        `json:"type"`
-	Path  string        `json:"path,omitempty"`
-	Mode  string        `json:"mode,omitempty"`
-	Frame *previewFrame `json:"frame,omitempty"`
+	ID        uint64        `json:"id"`
+	Type      string        `json:"type"`
+	Path      string        `json:"path,omitempty"`
+	PathBytes []byte        `json:"path_bytes,omitempty"`
+	Mode      string        `json:"mode,omitempty"`
+	Frame     *previewFrame `json:"frame,omitempty"`
 }
 
 type previewProcess struct {
@@ -123,6 +126,9 @@ func (p *previewController) apply(id uint64, path string, modes ...string) previ
 		mode = "player"
 	}
 	request := previewRequest{ID: id, Type: "show", Path: path, Mode: mode, Frame: p.frame}
+	if !utf8.ValidString(path) {
+		request.Path, request.PathBytes = "", []byte(path)
+	}
 	if p.current != nil {
 		if err := p.current.encoder.Encode(request); err == nil {
 			p.current.lastID.Store(id)
@@ -131,7 +137,14 @@ func (p *previewController) apply(id uint64, path string, modes ...string) previ
 		}
 		p.stopLocked()
 	}
+	// Host preparation hashes/copies the binary and may run codesign. Close and
+	// newer requests must be able to retire this request while that work runs.
+	p.mu.Unlock()
 	command, err := p.command()
+	p.mu.Lock()
+	if p.closed || id != p.id {
+		return result
+	}
 	if err != nil {
 		result.err = err
 		return result
@@ -179,6 +192,9 @@ func (p *previewController) readProcess(process *previewProcess, output io.Reade
 		var event previewEvent
 		if json.Unmarshal(scanner.Bytes(), &event) != nil {
 			continue
+		}
+		if len(event.PathBytes) > 0 {
+			event.Path = string(event.PathBytes)
 		}
 		event.process = process
 		// Cache geometry as it arrives, before the TUI can process an exit or

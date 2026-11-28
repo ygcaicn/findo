@@ -2,10 +2,15 @@ package app
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -16,9 +21,10 @@ type undoJournal struct {
 	file   *os.File
 	writer *bufio.Writer
 	count  int
+	lock   *os.File
 }
 type undoRecord struct {
-	Path, Stored    string
+	Path, Stored    jsonPath
 	Size            int64
 	Kind            moveKind
 	EntrySize       int64
@@ -26,14 +32,66 @@ type undoRecord struct {
 	Entry, Identity []byte
 }
 
-func newUndoJournal() (*undoJournal, error) {
-	file, err := os.CreateTemp("", "findo-undo-*.jsonl")
+func newUndoJournal(directories ...string) (*undoJournal, error) {
+	directory := ""
+	if len(directories) > 0 {
+		directory = directories[0]
+	}
+	if directory == "" {
+		config, err := os.UserConfigDir()
+		if err != nil {
+			return nil, err
+		}
+		directory = filepath.Join(config, "findo", "undo")
+	}
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		return nil, err
+	}
+	file, err := os.CreateTemp(directory, "findo-undo-*.jsonl")
 	if err != nil {
 		return nil, err
 	}
-	return &undoJournal{path: file.Name(), file: file, writer: bufio.NewWriterSize(file, 32<<10)}, nil
+	lock, err := lockIndex(file.Name())
+	if err != nil {
+		file.Close()
+		os.Remove(file.Name())
+		return nil, err
+	}
+	parent, err := os.Open(directory)
+	if err == nil {
+		err = parent.Sync()
+		err = errors.Join(err, parent.Close())
+	}
+	if err != nil {
+		file.Close()
+		lock.Close()
+		os.Remove(file.Name())
+		return nil, err
+	}
+	return &undoJournal{path: file.Name(), file: file, writer: bufio.NewWriterSize(file, 32<<10), lock: lock}, nil
 }
-func (journal *undoJournal) append(items []movedFile) error {
+func (journal *undoJournal) append(items []movedFile) (result error) {
+	if len(items) == 0 {
+		return nil
+	}
+	if journal.file == nil || journal.writer == nil {
+		return fmt.Errorf("undo journal is closed")
+	}
+	offset, err := journal.file.Seek(0, io.SeekCurrent)
+	if err != nil {
+		return err
+	}
+	count := journal.count
+	defer func() {
+		if result != nil {
+			// Remove a partial batch so earlier durable records remain readable.
+			result = errors.Join(result, journal.file.Truncate(offset))
+			_, err := journal.file.Seek(offset, io.SeekStart)
+			result = errors.Join(result, err)
+			journal.writer.Reset(journal.file)
+			journal.count = count
+		}
+	}()
 	for _, item := range items {
 		data, err := encodeSQLiteEntry(item.entry)
 		if err != nil {
@@ -43,19 +101,23 @@ func (journal *undoJournal) append(items []movedFile) error {
 		if err != nil {
 			return err
 		}
-		row := undoRecord{item.path, item.storedPath, item.size, item.kind, item.entry.size, item.entry.modified, data, identity}
+		row := undoRecord{jsonPath(item.path), jsonPath(item.storedPath), item.size, item.kind, item.entry.size, item.entry.modified, data, identity}
 		if err := json.NewEncoder(journal.writer).Encode(row); err != nil {
 			return err
 		}
 		journal.count++
 	}
-	return nil
+	if err := journal.writer.Flush(); err != nil {
+		return err
+	}
+	return journal.file.Sync()
 }
 func (journal *undoJournal) finish() error {
 	if journal == nil || journal.file == nil {
 		return nil
 	}
 	err := journal.writer.Flush()
+	err = errors.Join(err, journal.file.Sync())
 	err = errors.Join(err, journal.file.Close())
 	journal.file = nil
 	journal.writer = nil
@@ -65,9 +127,33 @@ func (journal *undoJournal) close() {
 	if journal != nil {
 		journal.finish()
 		os.Remove(journal.path)
+		journal.release()
 	}
 }
 func (journal *undoJournal) batches(consume func([]movedFile)) error {
+	// Sort globally by destination depth without materializing millions of rows.
+	// Each pass streams one depth, so parents in later journal batches restore first.
+	depths := map[int]bool{}
+	if err := journal.readBatches(-1, func(items []movedFile) {
+		for _, item := range items {
+			depths[pathDepth(item.path)] = true
+		}
+	}); err != nil {
+		return err
+	}
+	var order []int
+	for depth := range depths {
+		order = append(order, depth)
+	}
+	slices.Sort(order)
+	for _, depth := range order {
+		if err := journal.readBatches(depth, consume); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (journal *undoJournal) readBatches(depth int, consume func([]movedFile)) error {
 	file, err := os.Open(journal.path)
 	if err != nil {
 		return err
@@ -87,15 +173,18 @@ func (journal *undoJournal) batches(consume func([]movedFile)) error {
 		if err != nil {
 			return err
 		}
-		entry, err := decodeSQLiteEntry(row.Path, row.EntrySize, row.Modified.Unix(), int64(row.Modified.Nanosecond()), row.Entry)
+		if depth >= 0 && pathDepth(string(row.Path)) != depth {
+			continue
+		}
+		entry, err := decodeSQLiteEntry(string(row.Path), row.EntrySize, row.Modified.Unix(), int64(row.Modified.Nanosecond()), row.Entry)
 		if err != nil {
 			return err
 		}
-		identity, err := decodeSQLiteEntry(row.Stored, 0, 0, 0, row.Identity)
+		identity, err := decodeSQLiteEntry(string(row.Stored), 0, 0, 0, row.Identity)
 		if err != nil {
 			return err
 		}
-		batch = append(batch, movedFile{path: row.Path, storedPath: row.Stored, size: row.Size, info: identity.info, entry: entry, kind: row.Kind})
+		batch = append(batch, movedFile{path: string(row.Path), storedPath: string(row.Stored), size: row.Size, info: identity.info, entry: entry, kind: row.Kind})
 		if len(batch) == 32 {
 			consume(batch)
 			batch = make([]movedFile, 0, 32)
@@ -132,6 +221,63 @@ func (m *model) trimUndoSteps() {
 }
 func (m *model) closeUndoJournals() {
 	for _, journal := range m.undoJournals {
-		journal.close()
+		journal.release()
 	}
+}
+
+func (journal *undoJournal) release() {
+	if journal == nil {
+		return
+	}
+	journal.finish()
+	if journal.lock != nil {
+		journal.lock.Close()
+		journal.lock = nil
+	}
+}
+
+func (m model) undoDirectory() string {
+	if m.opts.previewStatePath == "" {
+		return ""
+	}
+	var roots []string
+	for _, target := range m.opts.targets {
+		roots = append(roots, target.root)
+	}
+	slices.Sort(roots)
+	key := sha256.Sum256([]byte(strings.Join(roots, "\x00")))
+	return filepath.Join(filepath.Dir(m.opts.previewStatePath), "undo", fmt.Sprintf("%x", key[:16]))
+}
+
+func (m *model) loadUndoJournals() error {
+	if m.undoDirectory() == "" {
+		return nil
+	}
+	paths, err := filepath.Glob(filepath.Join(m.undoDirectory(), "findo-undo-*.jsonl"))
+	if err != nil {
+		return err
+	}
+	type saved struct {
+		path     string
+		modified time.Time
+	}
+	var records []saved
+	for _, path := range paths {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if info.Mode().IsRegular() && info.Size() > 0 {
+			records = append(records, saved{path, info.ModTime()})
+		}
+	}
+	slices.SortFunc(records, func(a, b saved) int { return a.modified.Compare(b.modified) })
+	for _, record := range records {
+		lock, err := lockIndex(record.path)
+		if err != nil {
+			continue
+		} // Another running instance owns this operation.
+		m.pushUndoJournal(&undoJournal{path: record.path, count: 1, lock: lock})
+	}
+	return nil
 }

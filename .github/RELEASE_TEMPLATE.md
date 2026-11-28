@@ -2,13 +2,18 @@
 
 Fast. Lightweight. Native preview. Friendly. Free. findo brings file search, native Quick Look, selection, Trash, and collection into one macOS terminal workflow. Surface caches and build artifacts with queries and rules, then preview and collect the files worth keeping. Browse, select, and organize directly from the floating native preview, synchronized with your terminal.
 
-## Updates in v0.8.1
+## Updates in v0.9.0
 
-- `findo update` self-updates verified curl installations. Homebrew installations show the brew upgrade command; source and manual installations show manual instructions.
-- Installation receipts are tied to the binary checksum. Updates verify the pinned installer and release archive, replace the executable atomically, and avoid automatic downgrades.
-- Standard Homebrew bottles provide direct binary installation on supported systems. Homebrew packaging runs native installation and terminal tests for Apple Silicon and Intel.
+- Separate query-result caches (`--index`) from complete source-root indexes (`--index-root`). Query caches store all matches and rerun the source query on refresh; ordinary file queries avoid a complete root inventory.
+- **Upgrade existing indexes:** open a complete `.fo` from v0.8.x with `findo --index-root ./program.fo` or `findo ./program.fo`. The two index flags are mutually exclusive.
+- Exclude paths containing `Library/CloudStorage` by default. Add `--include-cloud` to include them; explicit query exclusions still apply.
+- Keep the latest 100 Trash/collection undo steps across restarts for the same scan roots. Restore parents first, reject symlinked parents and conflicts, and verify cross-volume copies before removing sources.
+- Preserve incomplete scan checkpoints and valid snapshots when roots disappear or another index fails to save. Throttle automatic compression and flush pending state on exit.
+- Fix cached/paged search counts, selection sizes, native find symlink handling, negated root rules, lossless path serialization, and preview cancellation during host preparation.
 
-Users on v0.8.0 should rerun the GitHub installer once to get the update command and receipt.
+Full release notes and migration details: [CHANGELOG](https://github.com/ygcaicn/findo/blob/v0.9.0/CHANGELOG.md#090--2026-11-28) · [Index guide](https://github.com/ygcaicn/findo/blob/v0.9.0/docs/indexes.md).
+
+`findo update` remains available for verified curl installations. Homebrew users can run `brew update && brew upgrade ygcaicn/findo/findo`.
 
 Built for responsive interaction with large file lists. A local 10M synthetic-record benchmark measured 0.350 ms P95 for navigation + a deletion-result update + viewport generation, with about 79.44 MiB of live Go heap for the list. This excludes full scans, terminal drawing, native file moves, and whole-process RSS; see the [benchmark scope and reproduction](https://github.com/ygcaicn/findo/blob/main/docs/performance.md).
 
@@ -35,7 +40,7 @@ findo ~/Program -q 'rule:node_modules or rule:venv'
 findo ~/Downloads -q 'rule:photo or rule:doc' -c ~/Desktop/collection
 ```
 
-`p` previews, Space selects, `c` moves to the collection directory, `d` moves to Trash, and `u` undoes up to 100 operations within the current session. Trashed files still occupy disk space until Trash is emptied. Selected items hidden by a filter are included in batch operations.
+`p` previews, Space selects, `c` moves to the collection directory, `d` moves to Trash, and `u` undoes the latest 100 operations, including after reopening the same scan roots. Trashed files still occupy disk space until Trash is emptied. Selected items hidden by a filter are included in batch operations.
 
 ## Assets
 

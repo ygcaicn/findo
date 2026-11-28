@@ -4,6 +4,17 @@
 #import <Foundation/Foundation.h>
 #include <string.h>
 
+extern BOOL FCSecureRestore(NSURL *source, NSURL *destination, NSError **error);
+
+static NSURL *FCFileURL(NSString *encoded) {
+    NSData *data = [[[NSData alloc] initWithBase64EncodedString:encoded options:0] autorelease];
+    if (!data || !data.length || memchr(data.bytes, 0, data.length))
+        return nil;
+    NSMutableData *terminated = [NSMutableData dataWithData:data];
+    [terminated appendBytes:"\0" length:1];
+    return [NSURL fileURLWithFileSystemRepresentation:terminated.bytes isDirectory:NO relativeToURL:nil];
+}
+
 static char *FCMoveFiles(const char *json, BOOL restore) {
     @autoreleasepool {
         NSData *input = [[NSString stringWithUTF8String:json] dataUsingEncoding:NSUTF8StringEncoding];
@@ -15,14 +26,15 @@ static char *FCMoveFiles(const char *json, BOOL restore) {
         for (NSDictionary *request in requests) {
             @try {
                 NSError *error = nil;
-                NSURL *source = [NSURL fileURLWithPath:request[@"source"]];
+                NSURL *source = FCFileURL(request[@"source_bytes"]);
                 NSURL *trashURL = nil;
                 BOOL ok;
                 if (restore) {
-                    NSURL *destination = [NSURL fileURLWithPath:request[@"destination"]];
+                    NSURL *destination = FCFileURL(request[@"destination_bytes"]);
                     // moveItem refuses an existing destination, including a
                     // file created after the Go-side preflight check.
-                    ok = [manager moveItemAtURL:source toURL:destination error:&error];
+                    ok = [request[@"secure"] boolValue] ? FCSecureRestore(source, destination, &error)
+                                                       : [manager moveItemAtURL:source toURL:destination error:&error];
                 } else {
                     ok = [manager trashItemAtURL:source resultingItemURL:&trashURL error:&error];
                 }
@@ -30,7 +42,8 @@ static char *FCMoveFiles(const char *json, BOOL restore) {
                     @"ok" : @(ok),
                     @"exists" : @((BOOL)(!ok && [error.domain isEqualToString:NSCocoaErrorDomain] &&
                                          error.code == NSFileWriteFileExistsError)),
-                    @"trashPath" : trashURL.path ?: @"",
+                    @"trashPathBytes" : trashURL ? [[NSData dataWithBytes:trashURL.fileSystemRepresentation
+                                                           length:strlen(trashURL.fileSystemRepresentation)] base64EncodedStringWithOptions:0] : @"",
                     @"error" : error.localizedDescription ?: @""
                 }];
             } @catch (NSException *exception) {

@@ -283,7 +283,7 @@ func TestCachedRowsFromEverySourceAreMaterializedFirst(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		writeFixture(t, root, fmt.Sprintf("left/ordinary-%03d.txt", i), "x")
 	}
-	opts, _ := openTestIndex(t, filepath.Dir(left.path), filepath.Dir(right.path), "--index", filepath.Join(t.TempDir(), "both.fo"))
+	opts, _ := openTestIndex(t, filepath.Dir(left.path), filepath.Dir(right.path), "--index-root", filepath.Join(t.TempDir(), "both.fo"))
 	store, err := openSQLiteList()
 	if err != nil {
 		t.Fatal(err)

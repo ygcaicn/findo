@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -17,6 +19,8 @@ type rowOperation struct {
 	destination      string
 	started          time.Time
 	journal, restore *undoJournal
+	unrecorded       []movedFile
+	retainRestore    bool
 	messages         chan rowOperationMsg
 }
 type rowOperationMsg struct {
@@ -43,25 +47,55 @@ func (op *rowOperation) command() tea.Cmd {
 		var operationErr error
 		send := func(msg rowOperationMsg) { msg.operation = op; op.messages <- msg }
 		if op.restore != nil {
+			var blocked []string
 			readErr := op.restore.batches(func(items []movedFile) {
-				result := restoreFiles(items)
+				var ready []movedFile
+				var result restoreResult
+				for _, item := range items {
+					var err error
+					for _, path := range blocked {
+						if pathWithinDirectory(item.path, path) {
+							err = fmt.Errorf("parent restore failed: %s", path)
+							break
+						}
+					}
+					if err != nil {
+						result.failures = append(result.failures, restoreFailure{item, err})
+					} else {
+						ready = append(ready, item)
+					}
+				}
+				batch := restoreFiles(ready)
+				result.items, result.restored = batch.items, batch.restored
+				result.failures = append(result.failures, batch.failures...)
 				var retry []movedFile
 				for _, failure := range result.failures {
 					retry = append(retry, failure.item)
+					if failure.item.info != nil && failure.item.info.IsDir() {
+						blocked = append(blocked, filepath.Clean(failure.item.path))
+					}
 				}
 				if err := op.journal.append(retry); err != nil {
-					operationErr = err
+					operationErr = errors.Join(operationErr, err)
 				}
 				send(rowOperationMsg{restored: &result})
 			})
 			if readErr != nil {
 				operationErr = readErr
 			}
-			op.restore.close()
+			// Keep the source journal until every retry record is durable.
+			if err := op.journal.finish(); err != nil {
+				operationErr = errors.Join(operationErr, err)
+			}
+			if readErr == nil && operationErr == nil {
+				op.restore.close()
+			} else {
+				op.retainRestore = true
+			}
 		} else {
 			batch := make([]fileEntry, 0, 32)
 			flush := func() {
-				if len(batch) == 0 {
+				if len(batch) == 0 || operationErr != nil {
 					return
 				}
 				if op.kind == collectMove {
@@ -71,18 +105,23 @@ func (op *rowOperation) command() tea.Cmd {
 					}
 					if err := op.journal.append(result.items); err != nil {
 						operationErr = err
+						op.unrecorded = append(op.unrecorded, result.items...)
 					}
 					send(rowOperationMsg{collect: &result})
 				} else {
 					result := moveToTrash(batch)
 					if err := op.journal.append(result.items); err != nil {
 						operationErr = err
+						op.unrecorded = append(op.unrecorded, result.items...)
 					}
 					send(rowOperationMsg{trash: &result})
 				}
 				batch = make([]fileEntry, 0, 32)
 			}
 			consume := func(file fileEntry) {
+				if operationErr != nil {
+					return
+				}
 				batch = append(batch, file)
 				if len(batch) == 32 {
 					flush()
@@ -95,7 +134,7 @@ func (op *rowOperation) command() tea.Cmd {
 					if file, err := op.store.get(context.Background(), id); err == nil {
 						consume(file)
 					}
-					return true
+					return operationErr == nil
 				})
 				for _, path := range op.paths {
 					if id, err := op.store.idForPath(context.Background(), path); err == nil {
@@ -117,7 +156,7 @@ func (op *rowOperation) command() tea.Cmd {
 	}, waitRowOperation(op), tickCommand())
 }
 func (m *model) beginRowOperation(kind moveKind, restore *undoJournal) tea.Cmd {
-	journal, err := newUndoJournal()
+	journal, err := newUndoJournal(m.undoDirectory())
 	if err != nil {
 		m.status, m.statusErr = err.Error(), true
 		return nil
@@ -148,7 +187,15 @@ func (m *model) acceptRowOperation(msg rowOperationMsg) tea.Cmd {
 	if msg.done {
 		m.activeOperation = nil
 		m.trashing, m.collecting, m.restoring = false, false, false
-		m.pushUndoJournal(msg.operation.journal)
+		if msg.operation.retainRestore {
+			msg.operation.journal.close()
+			m.pushUndoJournal(msg.operation.restore)
+		} else {
+			m.pushUndoJournal(msg.operation.journal)
+		}
+		if len(msg.operation.unrecorded) > 0 {
+			m.pushUndo(msg.operation.unrecorded)
+		}
 		if msg.err != nil {
 			m.status, m.statusErr = fmt.Sprintf(tr("文件操作记录失败：%v"), msg.err), true
 		}

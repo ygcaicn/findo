@@ -49,9 +49,10 @@ func systemMoveFile(source, destination string) error {
 
 func decodeTrashResult(paths []string, output []byte) trashResult {
 	var records []struct {
-		OK        bool   `json:"ok"`
-		Error     string `json:"error"`
-		TrashPath string `json:"trashPath"`
+		OK             bool   `json:"ok"`
+		Error          string `json:"error"`
+		TrashPath      string `json:"trashPath"`
+		TrashPathBytes []byte `json:"trashPathBytes"`
 	}
 	if err := json.Unmarshal(output, &records); err != nil {
 		return failedBatch(paths, fmt.Errorf(tr("无法读取废纸篓操作结果，请重新扫描核实：%w"), err))
@@ -62,6 +63,9 @@ func decodeTrashResult(paths []string, output []byte) trashResult {
 	result := trashResult{trashPaths: make(map[string]string)}
 	for index, record := range records {
 		if record.OK {
+			if len(record.TrashPathBytes) > 0 {
+				record.TrashPath = string(record.TrashPathBytes)
+			}
 			result.removed = append(result.removed, paths[index])
 			result.trashPaths[paths[index]] = record.TrashPath
 		} else {
@@ -86,7 +90,7 @@ func failedBatch(paths []string, err error) trashResult {
 func systemRestore(items []movedFile) restoreResult {
 	requests := make([]nativeMoveRequest, 0, len(items))
 	for _, item := range items {
-		requests = append(requests, nativeMoveRequest{Source: item.storedPath, Destination: item.path})
+		requests = append(requests, nativeMoveRequest{Source: restoreSystemPath(item.storedPath), Destination: restoreSystemPath(item.path), Secure: true})
 	}
 	output, err := nativeFileOperation(requests, true)
 	var records []struct {
@@ -109,8 +113,24 @@ func systemRestore(items []movedFile) restoreResult {
 			result.failures = append(result.failures, restoreFailure{item, fmt.Errorf("%s", records[i].Error)})
 			continue
 		}
+		if _, err := restoreParent(item.path); err != nil {
+			result.failures = append(result.failures, restoreFailure{item, err})
+			continue
+		}
+		info, statErr := os.Lstat(item.path)
+		verified := statErr == nil && sameFileInfo(item.info, info)
+		if statErr == nil && item.info != nil && !verified {
+			beforeDevice, _, _ := fileIdentity(item.info)
+			afterDevice, _, _ := fileIdentity(info)
+			// A successful cross-volume move creates a new inode.
+			verified = beforeDevice != afterDevice && item.info.Mode() == info.Mode() && (info.IsDir() || item.info.Size() == info.Size())
+		}
+		if !verified {
+			result.failures = append(result.failures, restoreFailure{item, fmt.Errorf("restored identity could not be verified: %s", item.path)})
+			continue
+		}
 		result.items = append(result.items, item)
-		if info, statErr := os.Lstat(item.path); statErr == nil && (info.Mode().IsRegular() || info.IsDir()) {
+		if info.Mode().IsRegular() || info.IsDir() {
 			entry := item.entry
 			entry.path, entry.name, entry.info = item.path, info.Name(), info
 			entry.size, entry.modified = info.Size(), info.ModTime()

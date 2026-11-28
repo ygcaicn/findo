@@ -98,7 +98,7 @@ func TestCanceledUnpublishedScanDoesNotAdoptClosedRows(t *testing.T) {
 }
 
 func TestCancelIndexedScanDoesNotAllocateRemainingPaths(t *testing.T) {
-	const root = "/fixture"
+	root := incrementalRoot(t)
 	leaf := &directoryNode{info: &indexedFileInfo{name: "entry", mode: 0644, size: 1, inode: 1}}
 	tree := &directoryNode{info: &indexedFileInfo{name: "fixture", mode: fs.ModeDir | 0755, inode: 2}, children: make(map[string]*directoryNode, 100000)}
 	for i := 0; i < 100000; i++ {
@@ -113,7 +113,7 @@ func TestCancelIndexedScanDoesNotAllocateRemainingPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan.roots = []scanTarget{{root: root, findRoot: root}}
-	plan.index = &indexSession{ctx: context.Background(), roots: []string{root}, trees: map[string]*directoryNode{root: tree}, loaded: true, initialized: true}
+	plan.index = &indexSession{ctx: context.Background(), roots: []string{root}, trees: map[string]*directoryNode{root: tree}, complete: map[string]bool{root: true}, loaded: true, initialized: true}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	store, err := openSQLiteList()

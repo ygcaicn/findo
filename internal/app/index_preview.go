@@ -29,7 +29,7 @@ type indexPreview struct {
 	Data        []byte   `json:"zstd"`
 }
 type indexPreviewRow struct {
-	Path     string    `json:"p"`
+	Path     jsonPath  `json:"p"`
 	Size     int64     `json:"s"`
 	Modified time.Time `json:"m"`
 	Payload  []byte    `json:"v"`
@@ -53,6 +53,9 @@ func previewKey(opts options) string {
 func (session *indexSession) startupPreview(opts options) (*indexPreview, []fileEntry) {
 	key := previewKey(opts)
 	for _, file := range session.files {
+		if session.kind == indexQuery && file.meta.QueryKey != file.queryKey {
+			continue
+		}
 		preview := file.meta.Preview
 		if source, err := os.Open(file.path + ".view"); err == nil {
 			var cached indexPreview
@@ -82,13 +85,13 @@ func (session *indexSession) startupPreview(opts options) (*indexPreview, []file
 		for _, row := range rows {
 			covered := false
 			for _, root := range session.roots {
-				covered = covered || pathWithinDirectory(row.Path, root)
+				covered = covered || pathWithinDirectory(string(row.Path), root)
 			}
 			if !covered {
 				files = nil
 				break
 			}
-			entry, err := decodeSQLiteEntry(row.Path, row.Size, row.Modified.Unix(), int64(row.Modified.Nanosecond()), row.Payload)
+			entry, err := decodeSQLiteEntry(string(row.Path), row.Size, row.Modified.Unix(), int64(row.Modified.Nanosecond()), row.Payload)
 			if err != nil {
 				files = nil
 				break
@@ -142,7 +145,7 @@ func (m model) saveStartupPreview() tea.Cmd {
 			if err != nil {
 				return nil
 			}
-			rows = append(rows, indexPreviewRow{file.path, file.size, file.modified, data})
+			rows = append(rows, indexPreviewRow{jsonPath(file.path), file.size, file.modified, data})
 		}
 		data, err := json.Marshal(rows)
 		if err != nil || len(data) > 1<<20 {

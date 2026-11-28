@@ -28,6 +28,7 @@ type scanPreviewCollector struct {
 	found      int64
 	pending    int
 	firstBatch int
+	index      *indexSession
 }
 
 func (m *model) updateScanFilter() {
@@ -73,6 +74,14 @@ func (collector *scanPreviewCollector) checkpoint() error {
 	}
 	if err := writer.store.collapseDirectories(collector.ctx); err != nil {
 		return err
+	}
+	if collector.index != nil && collector.index.kind == indexQuery {
+		if err := collector.index.writeQueryStore(collector.ctx, writer.store, false, true); err != nil {
+			select {
+			case collector.index.errors <- err:
+			default:
+			}
+		}
 	}
 	current := progress.filter.Load()
 	if current != nil {

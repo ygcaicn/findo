@@ -149,10 +149,10 @@ func splitFindArgs(args []string) ([]string, findQuery, error) {
 		}
 		if !nativeOnly {
 			name, _, hasValue := strings.Cut(arg, "=")
-			if name == "--index" {
+			if name == "--index" || name == "--index-root" {
 				if !hasValue && i+1 < len(args) && strings.EqualFold(filepath.Ext(args[i+1]), ".fo") {
 					i++
-					app = append(app, "--index="+args[i])
+					app = append(app, name+"="+args[i])
 				} else {
 					app = append(app, arg)
 				}
@@ -169,7 +169,7 @@ func splitFindArgs(args []string) ([]string, findQuery, error) {
 				}
 				continue
 			}
-			if name == "--auto-refresh" || arg == "--help" || arg == "-h" || arg == "--version" || arg == "-v" || arg == "--list-rules" || arg == "--explain" ||
+			if name == "--auto-refresh" || name == "--include-cloud" || arg == "--help" || arg == "-h" || arg == "--version" || arg == "-v" || arg == "--list-rules" || arg == "--explain" ||
 				strings.HasPrefix(arg, "-q") || strings.HasPrefix(arg, "-c") {
 				app = append(app, arg)
 				continue
@@ -203,7 +203,7 @@ func findNumber(value string) bool {
 func (q findQuery) arguments(root string) []string {
 	args := append([]string(nil), q.flags...)
 	if runtime.GOOS == "darwin" {
-		args = append(args, "-f", root)
+		args = append(args, "-f", root, "--")
 	} else {
 		args = append(args, root)
 	}
@@ -332,6 +332,9 @@ func streamWithFind(ctx context.Context, root string, query findQuery, filter fi
 			continue
 		}
 		info, err := os.Lstat(path)
+		if err == nil && info.Mode()&os.ModeSymlink != 0 && query.followsLink(path, root) {
+			info, err = os.Stat(path)
+		}
 		if err != nil {
 			result.recordSkip(err)
 			continue
@@ -377,4 +380,17 @@ func streamWithFind(ctx context.Context, root string, query findQuery, filter fi
 		return collapseDirectoryEntries(result)
 	}
 	return result
+}
+
+func (q findQuery) followsLink(path, root string) bool {
+	mode := 'P'
+	for _, flag := range q.flags {
+		for _, value := range strings.TrimPrefix(flag, "-") {
+			if strings.ContainsRune("HLP", value) {
+				mode = value
+			}
+		}
+	}
+	absolute, _ := filepath.Abs(root)
+	return mode == 'L' || mode == 'H' && path == absolute
 }

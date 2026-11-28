@@ -13,7 +13,7 @@
 
 <p align="center"><a href="README.md">简体中文</a> · English · <a href="https://github.com/ygcaicn/findo/releases">Downloads</a></p>
 
-findo is a file search CLI / TUI for macOS. Find files using expressions or native `find` arguments, browse a size-sorted list with native Quick Look, select items, then move them to Trash or collect them into a directory. Keyboard, mouse, and the preview panel share the same actions, with up to 100 undo steps per session.
+findo is a file search CLI / TUI for macOS. Find files using expressions or native `find` arguments, browse a size-sorted list with native Quick Look, select items, then move them to Trash or collect them into a directory. Keyboard, mouse, and the preview panel share the same actions, with the latest 100 undo steps, retained when reopening the same scan roots.
 
 Use queries and rules to surface caches, dependencies, and build artifacts left by apps and agent workflows. Preview the photos, documents, and videos worth keeping, collect them into a clear destination, and reuse indexes to find them again.
 
@@ -25,7 +25,7 @@ Use queries and rules to surface caches, dependencies, and build artifacts left 
 - **Native preview, a fluid experience.** macOS Quick Look and a native video player option, in a floating panel. Browse, select, collect, move to Trash, and undo directly from the preview, synchronized with the terminal list.
 - **Search with intent.** Multiple roots, size and time predicates, glob patterns, regular expressions, Boolean queries, and native `find` conditions.
 - **Recognize project resources.** Built-in rules for `node_modules`, Python virtual environments, Rust / Swift / Xcode / Gradle build resources, and package caches.
-- **Collect or clean up.** Move selected files into a collection directory with automatic conflict numbering, or move them to macOS Trash. Undo either action within the session.
+- **Collect or clean up.** Move selected files into a collection directory with automatic conflict numbering, or move them to macOS Trash. Undo either action, including after reopening the same scan roots.
 - **Reuse your scan.** Optional `.fo` indexes, a cached first screen, and FSEvents refresh. Scanning, filtering, and sorting run in the background.
 - **Make it yours.** YAML / JSON rules, external resolvers, labels, icons, and English / Simplified Chinese / Traditional Chinese interfaces.
 
@@ -97,11 +97,16 @@ findo ~/Downloads ~/Documents -q 'rule:photo or rule:doc' -c ~/Desktop/collectio
 # Native find conditions; show the plan without entering the TUI
 findo ~/Downloads -type f -iname '*.mov' -size +100M --explain
 
-# Save / reuse an index and opt into automatic refresh
-findo ~/Program --index --auto-refresh
+# Cache all matches for this query and opt into automatic refresh
+findo ~ --index -q 'rule:doc' --auto-refresh
+
+# Save complete source-root metadata for reuse across queries
+findo ~/Program --index-root -q 'rule:venv'
 ```
 
 Press `/` to filter scanned items. Queries support implicit AND, `or`, `!`, parentheses, `match:` globs, `re:` regular expressions, `size:`, time predicates, `type:`, `rule:`, and `label:`. Plain terms match full-path substrings. Filtering within the list never expands the scan scope.
+
+Startup queries implicitly add `!Library/CloudStorage` by default. Pass `--include-cloud` to remove this default exclusion, for example `findo ~ --include-cloud -q 'rule:doc'`.
 
 | Key | Action |
 | --- | --- |
@@ -117,7 +122,7 @@ Press `/` to filter scanned items. Queries support implicit AND, `or`, `!`, pare
 | `o` / `x` / `y` | Reveal in Finder / open / copy path |
 | `?` / `q` | Help / close preview, then quit |
 
-With a selection, `c` and `d` act on **all selected items, including items hidden by the current filter**. Otherwise they act on the current item. Collection moves files; the default destination is `~/Desktop/collect_YYYYMMDD.HHMMSS`, created on first use. Undo is session-local and never overwrites a conflicting file. Trashed files occupy disk space until Trash is emptied.
+With a selection, `c` and `d` act on **all selected items, including items hidden by the current filter**. Otherwise they act on the current item. Collection moves files; the default destination is `~/Desktop/collect_YYYYMMDD.HHMMSS`, created on first use. Undo records persist for the same scan roots, retain the latest 100 steps, and never overwrite a conflicting file. Trashed files occupy disk space until Trash is emptied.
 
 ## Documentation and contributing
 

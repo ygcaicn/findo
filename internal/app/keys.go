@@ -193,7 +193,7 @@ func (m model) handleKey(key tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if len(m.undoSteps) == 0 {
-			m.status, m.statusErr = tr("没有可撤回的移动；本次运行最多保留 100 步"), false
+			m.status, m.statusErr = tr("没有可撤回的移动；最多保留最近 100 步"), false
 			return m, nil
 		}
 		return m.undoLastMove()

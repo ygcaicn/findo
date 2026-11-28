@@ -14,6 +14,7 @@ const indexAuto = "auto"
 type indexRequest struct {
 	path     string
 	meta     indexMetadata
+	queryKey string
 	existing bool
 }
 
@@ -106,6 +107,9 @@ func configureIndexOptions(opts *options, requests []indexRequest, automatic boo
 	if len(requests) == 0 && !automatic {
 		return nil
 	}
+	if opts.indexKind == indexQuery {
+		return configureQueryIndexOptions(opts, requests, automatic, originalArgs)
+	}
 	var candidates []string
 	for _, target := range opts.targets {
 		candidates = append(candidates, target.root)
@@ -143,6 +147,9 @@ func configureIndexOptions(opts *options, requests []indexRequest, automatic boo
 			} else if !os.IsNotExist(err) {
 				return fmt.Errorf("%s: %w", path, err)
 			}
+			if request.existing && meta.kind() != indexRoot {
+				return fmt.Errorf(tr("索引类型与参数不符：%s；完整根索引使用 --index-root，查询结果索引使用 --index"), path)
+			}
 			if request.existing && (len(meta.Roots) != 1 || meta.Roots[0].Path != root) {
 				return fmt.Errorf("index root mismatch: %s", path)
 			}
@@ -159,6 +166,7 @@ func configureIndexOptions(opts *options, requests []indexRequest, automatic boo
 			continue
 		}
 		seen[request.path] = true
+		request.meta.Kind = indexRoot
 		if !request.existing && len(request.meta.Roots) == 0 {
 			if len(minimal) == 0 {
 				return fmt.Errorf("%s", tr("没有可建立索引的扫描根"))
@@ -193,7 +201,7 @@ func configureIndexOptions(opts *options, requests []indexRequest, automatic boo
 			}
 		}
 		if !covered {
-			return fmt.Errorf(tr("目录不在索引根中：%s；请使用新的 .fo 路径或 --index"), absolute)
+			return fmt.Errorf(tr("目录不在索引根中：%s；请使用新的 .fo 路径或 --index-root"), absolute)
 		}
 	}
 	opts.indexRequests, opts.originalArgs = unique, append([]string(nil), originalArgs...)

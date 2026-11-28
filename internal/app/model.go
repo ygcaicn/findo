@@ -135,6 +135,9 @@ func newModel(opts options) model {
 	}
 	initial.scanProgress = initial.listProgress
 	initial.queryHistory = loadQueryHistory(opts.previewStatePath)
+	if err := initial.loadUndoJournals(); err != nil {
+		initial.status, initial.statusErr = err.Error(), true
+	}
 	if opts.index != nil && opts.paged {
 		if preview, files := opts.index.startupPreview(opts); preview != nil {
 			initial.files, initial.query, initial.sort = files, preview.Query, preview.Sort
@@ -144,8 +147,9 @@ func newModel(opts options) model {
 			initial.startupCached = true
 			initial.loadedPreview = true
 			initial.status = tr("已加载索引快照 · 后台更新中…")
-			initial.sqliteStats = &sqliteViewStats{total: preview.Total, visible: len(initial.visible)}
+			initial.sqliteStats = &sqliteViewStats{total: preview.Total, visible: preview.Visible}
 			initial.totalBytes = preview.Bytes
+			initial.directoryCount = preview.Directories
 		}
 	}
 	initial.updateScanFilter()
