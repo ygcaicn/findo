@@ -2,6 +2,14 @@
 
 Fast. Lightweight. Native preview. Friendly. Free. findo brings file search, native Quick Look, selection, Trash, and collection into one macOS terminal workflow. Surface caches and build artifacts with queries and rules, then preview and collect the files worth keeping. Browse, select, and organize directly from the floating native preview, synchronized with your terminal.
 
+## Updates in v0.8.1
+
+- `findo update` self-updates verified curl installations. Homebrew installations show the brew upgrade command; source and manual installations show manual instructions.
+- Installation receipts are tied to the binary checksum. Updates verify the pinned installer and release archive, replace the executable atomically, and avoid automatic downgrades.
+- Standard Homebrew bottles provide direct binary installation on supported systems. Homebrew packaging runs native installation and terminal tests for Apple Silicon and Intel.
+
+Users on v0.8.0 should rerun the GitHub installer once to get the update command and receipt.
+
 Built for responsive interaction with large file lists. A local 10M synthetic-record benchmark measured 0.350 ms P95 for navigation + a deletion-result update + viewport generation, with about 79.44 MiB of live Go heap for the list. This excludes full scans, terminal drawing, native file moves, and whole-process RSS; see the [benchmark scope and reproduction](https://github.com/ygcaicn/findo/blob/main/docs/performance.md).
 
 ## Install

@@ -62,11 +62,19 @@ main() {
     [ "$installed_version" = "findo ${version#v}" ] || fail 'binary version does not match the release tag'
     mkdir -p "$install_dir"
     [ ! -d "$install_dir/findo" ] || fail 'installation target is a directory'
+    [ ! -d "$install_dir/.findo-install" ] || fail 'installation receipt target is a directory'
     # Stage on the destination filesystem so the final replacement is atomic.
     staged=$(mktemp "$install_dir/.findo.XXXXXX")
     trap 'rm -rf "$temporary"; rm -f "$staged"' EXIT
     install -m 755 "$temporary/findo" "$staged"
+    receipt_staged=$(mktemp "$install_dir/.findo-install.XXXXXX")
+    trap 'rm -rf "$temporary"; rm -f "$staged" "$receipt_staged"' EXIT
+    binary_checksum=$(shasum -a 256 "$staged")
+    binary_checksum=${binary_checksum%% *}
+    printf 'findo-install-v1\nchannel=github\nrepository=%s\nsha256=%s\n' "$repository" "$binary_checksum" > "$receipt_staged"
+    chmod 644 "$receipt_staged"
     mv -f "$staged" "$install_dir/findo"
+    mv -f "$receipt_staged" "$install_dir/.findo-install"
     printf 'Installed %s to %s/findo\n' "$installed_version" "$install_dir"
     case ":${PATH:-}:" in
         *":$install_dir:"*) ;;

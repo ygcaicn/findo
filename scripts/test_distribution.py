@@ -95,6 +95,8 @@ shutil.copyfile(source, args[args.index("--output") + 1])
                 binary = self.destination / "findo"
                 self.assertEqual(subprocess.check_output([str(binary), "--version"], text=True).strip(), "findo 0.8.0")
                 self.assertTrue(os.access(binary, os.X_OK))
+                receipt = (self.destination / '.findo-install').read_text()
+                self.assertEqual(receipt, 'findo-install-v1\nchannel=github\nrepository=ygcaicn/findo\nsha256=' + hashlib.sha256(binary.read_bytes()).hexdigest() + '\n')
         urls = (self.root / "requests.log").read_text().splitlines()
         self.assertEqual(sum(url.endswith("/latest") for url in urls), 2)
         self.assertEqual(sum("/download/v0.8.0/" in url for url in urls), 4)

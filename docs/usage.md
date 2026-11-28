@@ -1,5 +1,11 @@
 # findo
 
+## 更新程序
+
+运行 `findo update` 自动识别安装渠道。curl 安装更新到最新稳定版；Homebrew 安装显示 brew 更新命令；源码、手动安装或安装记录无效时显示手动说明。完整行为见[安装、升级与卸载](installation.md#自动更新与渠道识别)。
+
+`update` 是子命令；浏览同名相对目录时使用 `findo ./update`。
+
 ## 运行与启动查询
 
 ~~~sh

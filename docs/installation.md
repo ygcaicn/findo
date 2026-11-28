@@ -64,10 +64,25 @@ FINDO_VERSION=v0.8.0 FINDO_INSTALL_DIR="$HOME/bin" sh /tmp/findo-install.sh
 
 通过 Rosetta 运行的 shell 会识别为 Intel 并安装 amd64 包。需要原生 arm64 时，从原生终端运行安装器。
 
-重新运行相同命令即可升级；指定旧标签可以回退。卸载：
+### 自动更新与渠道识别
+
+```sh
+findo update
+```
+
+- **curl 安装**：检查 GitHub 最新稳定版本，校验该版本安装脚本的 SHA-256，再调用安装器更新当前二进制所在目录。安装器继续校验原生包和版本，原子替换文件；不会自动降级。
+- **Homebrew 安装**：显示 `brew update && brew upgrade ygcaicn/findo/findo`，由 Homebrew 管理升级。
+- **源码 / 手动安装**：显示手动更新说明，不执行自动更新。
+
+curl 安装器会在安装目录写入 `.findo-install`，包含来源仓库与当前二进制 SHA-256。缺少、无效或与当前文件不匹配的记录都不会授权自动更新；仅复制一个二进制不视为 curl 安装。通过符号链接启动时按真实二进制位置识别。
+
+此功能从 `v0.8.1` 开始提供。`v0.8.0` 没有 update 命令，需先重新运行官方安装器升级一次。支持 `findo update --lang en` 等语言选项。
+
+重新运行安装器也可升级；显式指定旧标签可以手动回退。卸载时移除二进制和安装记录：
 
 ```sh
 rm "$HOME/.local/bin/findo"
+rm "$HOME/.local/bin/.findo-install"
 ```
 
 如设置过自定义安装目录，删除对应位置的 `findo`。

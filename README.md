@@ -65,6 +65,8 @@ findo --version
 
 将上面的 `export` 写入 `~/.zshrc` 可长期生效。指定版本、安装目录、手动下载与卸载见[安装说明](docs/installation.md)。
 
+安装后运行 `findo update`：curl 安装会自动更新到最新稳定版；Homebrew 安装会提示 brew 更新命令。源码、手动安装和无法验证安装记录的程序只显示手动更新说明。`v0.8.0` 用户首次升级需重新运行上面的安装器，之后即可使用 `findo update`。
+
 ### 源码安装
 
 需要 Go 1.24+ 和 Xcode Command Line Tools（`xcode-select --install`）。

@@ -54,7 +54,9 @@ The installer selects your CPU architecture, pins the resolved release, verifies
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Re-run the installer to upgrade. For a specific release (replace the example tag with a published version):
+Run `findo update` to upgrade a curl installation to the latest stable release. Homebrew installations show the brew upgrade command; source/manual installations show manual instructions. Users on `v0.8.0` must rerun the installer once to gain the update command and installation receipt.
+
+You can also rerun the installer. For a specific release (replace the example tag with a published version):
 
 ```sh
 curl -fsSLo /tmp/findo-install.sh https://github.com/ygcaicn/findo/releases/download/v0.8.0/install.sh
