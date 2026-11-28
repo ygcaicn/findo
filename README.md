@@ -143,7 +143,7 @@ findo ~/Program --index-root -q 'rule:venv'
 | `xcode` / `swift` / `rust` / `gradle` | 对应项目的构建资源 |
 | `package-cache` | npm、pnpm、Yarn、pip、uv、Gradle 共享下载缓存 |
 | `coredevice-deltas@official` | 官方包：CoreDevice 设备安装差分缓存，按 app 目录汇总 |
-| `dev-cache` / `dev-dependencies` | 开发缓存与构建产物 / 项目依赖与虚拟环境 |
+| `dev-cache@official` / `dev-dependencies@official` | 官方包：开发缓存与构建产物 / 项目依赖与虚拟环境 |
 | `cleanup@official` | 官方包：安装缓存与开发缓存、构建产物的并集 |
 | `wework@official` | 官方包：企业微信的固定缓存来源 |
 
@@ -151,7 +151,7 @@ findo ~/Program --index-root -q 'rule:venv'
 
 默认读取 `~/.config/findo/rules.yaml`，也可重复传入 `--rules-file` 加载配置。规则可嵌套，resolver 可通过 JSON 协议发现动态来源。参考[完整配置示例](examples/findo-rules.yaml)与[macOS 缓存 resolver](examples/macos-cache-resolver.py)。
 
-[官方清理规则包](rules/official.yaml)随安装器登记，首次安装需确认信任；之后独立更新，无需升级程序：
+[官方清理规则包](rules/official.yaml)默认信任，安装或升级程序时自动安装、刷新；规则也可独立更新，无需升级程序：
 
 ```sh
 findo rule list                   # 按来源展示规则
@@ -161,7 +161,7 @@ findo rule disable official
 findo rule enable official
 findo rule add https://example.com/team.yaml
 findo rule del https://example.com/team.yaml
-findo ~/Program -q 'rule:cleanup@official'
+findo cleanup ~/Program
 ```
 
 将本地 YAML 放进 `~/.config/findo/rules.d/` 即可自动加载。同名规则可用 `rule:clean@namespace` 指定；YAML 继承、多语言 description、自包含更新 URL、版本历史与回滚见[规则包管理](docs/rule-packages.md)。[清理规则集](docs/cleanup.md)列出具体缓存范围。

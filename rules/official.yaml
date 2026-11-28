@@ -1,6 +1,6 @@
 schema_version: 1
 namespace: official
-version: 1.0.0
+version: 1.0.1
 description:
   zh-CN: macOS 应用安装缓存与开发构建产物清理规则
   zh-TW: macOS 應用程式安裝快取與開發建置產物清理規則
@@ -11,6 +11,15 @@ min_findo_version: 0.10.0
 config:
   version: 1
   rules:
+    dev-cache:
+      name: 开发工具缓存与构建产物
+      query: >-
+        rule:xcode@core or rule:swift@core or rule:rust@core or rule:gradle@core or
+        rule:node-build@core or rule:python-cache@core or rule:python-build@core or
+        rule:python-bytecode@core or rule:package-cache@core
+    dev-dependencies:
+      name: 项目依赖与虚拟环境（需要重新安装）
+      query: "rule:node_modules@core or rule:venv@core"
     coredevice-deltas:
       name: CoreDevice 设备安装差分缓存
       description:
@@ -43,7 +52,7 @@ config:
         zh-CN: 合并 CoreDevice 安装缓存与核心开发缓存规则。
         zh-TW: 合併 CoreDevice 安裝快取與核心開發快取規則。
         en: Combines CoreDevice installation caches with core development caches.
-      query: "rule:coredevice-deltas or rule:dev-cache@core"
+      query: "rule:coredevice-deltas or rule:dev-cache"
   classifiers:
     coredevice-deltas:
       when: "rule:coredevice-deltas"

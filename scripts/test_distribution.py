@@ -20,8 +20,8 @@ def archive(path, version="0.8.0", binary_mode=0o755):
             if name == "findo":
                 data = (f"#!/bin/sh\n" +
                         'if [ "$1" = rule ]; then\n' +
-                        '  [ "$2" = add ] && [ "$4" = --file ] && [ -f "$5" ] && [ "$6" = --if-missing ] || exit 1\n' +
-                        "  printf '%s\\n' \"$3\" >> \"$FIXTURE_RULE_LOG\"\n" +
+                        '  [ "$2" = update ] && [ "$3" = official ] && [ "$4" = --file ] && [ -f "$5" ] || exit 1\n' +
+                        "  printf '%s\\n' \"$2 $3\" >> \"$FIXTURE_RULE_LOG\"\n" +
                         '  [ "${FIXTURE_RULE_FAIL:-0}" = 0 ]\n' +
                         '  exit $?\nfi\n' +
                         f"printf 'findo {version}\\n'\n").encode()
@@ -118,7 +118,7 @@ shutil.copyfile(source, args[args.index("--output") + 1])
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "rules.log").read_text().strip(),
-                         "https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml")
+                         "update official")
         self.assertIn('pkgshare.install "official.yaml"', (self.assets / "findo.rb").read_text())
         self.assertIn('def post_install', (self.assets / "findo.rb").read_text())
 

@@ -29,18 +29,21 @@ findo rule update --unpin official
 https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml
 ```
 
-curl、Homebrew 与 `make install` 均使用安装包附带的官方快照登记该 URL。安装前展示 namespace、版本、更新 URL、继承来源、规则表达式和扫描路径，并询问是否信任，默认 `N`。拒绝时保留现有配置，核心规则仍可用。无终端时不会默认接受，可稍后在终端执行 `findo rule update` 完成确认。
+固定官方 URL、官方 namespace 及其更新 URL 均匹配时默认信任，不显示风险确认，也不需要 `--trust`。curl、Homebrew、`make install` 及 `findo update` 都会安装或刷新官方规则；程序已经是最新版本时，`findo update` 仍会刷新规则。
 
-已信任来源的常规版本更新沿用信任；新继承来源或变化后的 `update_url` 会重新询问。自动化可显式传入 `--trust` 代替交互确认，仍会输出披露信息。远程包只承载规则与展示数据，不接受可执行 resolver；resolver 仍可在本地配置中使用。
+安装器优先取得线上最新版；网络不可用时使用随包快照，并保留已有较新版本与手动固定版本。首次安装在无交互终端中也能完成官方规则准备。
+
+第三方来源在安装前展示 namespace、版本、更新 URL、继承来源、规则表达式和扫描路径，并询问是否信任，默认 `N`。其他 URL 不会因为声明 `namespace: official` 就获得默认信任。官方包新增的第三方继承来源也需要确认。
+
+已信任第三方来源的常规版本更新沿用信任；新继承来源或变化后的 `update_url` 会重新询问。自动化可显式传入 `--trust` 代替交互确认，仍会输出披露信息。远程包只承载规则与展示数据，不接受可执行 resolver；resolver 仍可在本地配置中使用。
 
 源码运行可以直接用仓库快照完成首次安装，不要求 URL 已经发布：
 
 ```sh
-./bin/findo rule add https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml \
-  --file rules/official.yaml --if-missing
+./bin/findo rule update official --file rules/official.yaml
 ```
 
-`--file` 提供本地初始快照，后续更新仍使用包内 URL。`--if-missing` 保留已经安装的版本、回滚固定状态与订阅，不在重装二进制时覆盖它们。
+`rule update official --file` 将本地快照作为离线后备，同时尝试刷新线上版本；不会降级或解除手动固定。安装器每次安装或升级都会执行这一步。`rule add --file` 仍可用于显式安装本地初始快照。
 
 ## YAML 格式与继承
 
@@ -64,7 +67,7 @@ config:
       description:
         zh-CN: 合并团队基础缓存与开发工具缓存。
         en: Combine team caches with development caches.
-      query: "rule:clean@base or rule:dev-cache@core"
+      query: "rule:clean@base or rule:dev-cache@official"
   classifiers:
     team-clean:
       when: "rule:clean"
@@ -122,7 +125,7 @@ namespace: personal
 rules:
   clean:
     name: 个人开发缓存
-    query: "rule:dev-cache@core"
+    query: "rule:dev-cache@official"
 ```
 
 之后运行 `findo ~/Program -q 'rule:clean@personal'`。`rules.d` 文件省略 namespace 时使用文件名去掉扩展名，文件名须符合小写字母、数字、连字符或下划线规则。旧 `rules.yaml` 省略 namespace 时保留原有覆盖行为；同名替换仍需 `override: true`。
@@ -138,6 +141,8 @@ rules:
 禁用的规则不会参与查找，`rule list` 仍可查看其定义和禁用标记。`rule sources` 标注 URL 来源的启用/禁用状态；禁用包仍可通过全部、namespace 或原始/更新 URL 三种选择方式更新版本，更新不会自动启用它。未订阅的 URL 需先用 `rule add` 安装。
 
 启用时重新校验当前版本与继承依赖。仍被启用的子包或用户规则引用时，禁用父 namespace 会被拒绝；可先停用子包，再停用父包。重新启用时按父包、子包的顺序操作。
+
+官方包 1.0.1 将清理组合全部放在 `official` namespace。程序保留对旧版 1.0.0 缓存的离线兼容；已有配置中的 `dev-cache@core`、`dev-dependencies@core` 引用也可继续使用。
 
 ## 版本与发布
 

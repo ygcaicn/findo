@@ -93,11 +93,11 @@ findo ~/Downloads -q '((.mp4 or .pdf) size:+1G mtime:+7d !backup) or rule:wework
 | `xcode` | DerivedData、SDK 缓存、项目 build | 固定路径与项目 |
 | `package-cache` | npm、pnpm、Yarn、pip、uv、Gradle 共享缓存 | 固定用户路径 |
 | `coredevice-deltas@official` | 官方包：CoreDevice 设备安装差分缓存，按 app 目录汇总 | 固定用户路径 |
-| `dev-cache` | 开发工具缓存与构建产物 | 固定路径与输入根内项目 |
-| `dev-dependencies` | Node.js 依赖与 Python 虚拟环境 | 输入根内项目 |
+| `dev-cache@official` | 官方包：开发工具缓存与构建产物 | 固定路径与输入根内项目 |
+| `dev-dependencies@official` | 官方包：Node.js 依赖与 Python 虚拟环境 | 输入根内项目 |
 | `cleanup@official` | 官方包：CoreDevice 安装缓存与 dev-cache 并集 | 子规则决定 |
 
-文件类型按扩展名判断，`findo rule list` 按来源展示规则与路径，`findo rule sources` 仅列 URL 订阅信息。官方包安装需要确认信任，详见[规则包管理](rule-packages.md)。
+文件类型按扩展名判断，`findo rule list` 按来源展示规则与路径，`findo rule sources` 仅列 URL 订阅信息。官方包默认信任并在安装/升级时自动刷新，详见[规则包管理](rule-packages.md)。
 
 固定规则独立于输入根；仅查询固定规则时，不校验或扫描传入根。混合查询按分支选择来源：`(rule:wework .pdf) or .av` 表示企业微信缓存中的 PDF，加输入根中的 .av；`rule:wework rule:doc` 在企业微信来源中进一步筛选文档。
 

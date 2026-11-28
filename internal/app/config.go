@@ -294,6 +294,13 @@ func loadConfigurationWithPacks(paths []string, store rulePackStore, registry ru
 		if err != nil {
 			return result, err
 		}
+		if pack.ID == "official" && pack.Version == "1.0.0" {
+			// Cached 1.0.0 packs referenced the former core cleanup groups.
+			for _, legacy := range legacyCleanupRules() {
+				result.Presets = append(result.Presets, legacy)
+				result.RuleOrigins[legacy.ID] = "core"
+			}
+		}
 		document, extra = namespaceConfiguration(document, extra, pack.ID)
 		if err := result.mergeDocument(document, extra, source.ID+"@"+pack.Version); err != nil {
 			return result, err

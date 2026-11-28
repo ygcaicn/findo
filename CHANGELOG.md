@@ -1,5 +1,12 @@
 # 版本记录
 
+## 0.10.1 — 2026-11-28
+
+- 默认信任固定官方规则源，安装与更新不再显示风险确认；第三方 URL、变化后的第三方更新地址和外部继承来源仍需确认。
+- curl、Homebrew、源码安装及 `findo update` 自动安装或刷新官方规则，安装器在网络不可用时使用随包快照或已有较新缓存；保留手动固定版本。
+- 新增 `findo cleanup [目录 ...]`，等效于添加 `-q 'rule:cleanup'`，继续支持查询、原生 find 与索引参数。
+- 官方规则包升级至 1.0.1，`cleanup`、`dev-cache`、`dev-dependencies`、`coredevice-deltas` 全部由官方包提供；兼容旧版 1.0.0 缓存与已写入配置的 core 限定引用。
+
 ## 0.10.0 — 2026-11-28
 
 - 新增独立规则包管理：`findo rule list` 按 URL 与本地文件分组显示规则，`findo rule sources` 只列来源、版本与状态；移除 `--list-rules`。

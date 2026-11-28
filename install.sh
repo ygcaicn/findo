@@ -82,12 +82,10 @@ main() {
     mv -f "$staged" "$install_dir/findo"
     mv -f "$receipt_staged" "$install_dir/.findo-install"
     printf 'Installed %s to %s/findo\n' "$installed_version" "$install_dir"
-    # Register the update URL using the verified archive's offline snapshot.
-    # Reinstalling the binary preserves an existing subscription and pinned version.
-    if [ "$has_rule_snapshot" = 1 ] && ! "$install_dir/findo" rule add \
-        https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml \
-        --file "$temporary/official.yaml" --if-missing; then
-        printf 'Official rules were not installed; run: findo rule update\n' >&2
+    # Refresh official rules, with the verified archive's snapshot as fallback.
+    if [ "$has_rule_snapshot" = 1 ] && ! "$install_dir/findo" rule update official \
+        --file "$temporary/official.yaml"; then
+        printf 'Official rules could not be prepared; run: findo rule update official\n' >&2
     fi
     case ":${PATH:-}:" in
         *":$install_dir:"*) ;;

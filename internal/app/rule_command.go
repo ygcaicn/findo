@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -64,7 +63,8 @@ func (store rulePackStore) runCommand(ctx context.Context, args []string, out io
 	case "rollback":
 		valid = len(parameters) == 2
 	}
-	if !valid || (seedFile != "" || ifMissing) && action != "add" || ifMissing && seedFile == "" || unpin && action != "update" || trust && action != "add" && action != "update" || len(ruleFiles) > 0 && action != "list" {
+	officialSeedUpdate := action == "update" && len(parameters) == 1 && (parameters[0] == "official" || parameters[0] == officialRulePackURL)
+	if !valid || seedFile != "" && action != "add" && !officialSeedUpdate || ifMissing && (action != "add" || seedFile == "") || unpin && action != "update" || trust && action != "add" && action != "update" || len(ruleFiles) > 0 && action != "list" {
 		return fmt.Errorf("invalid arguments; use findo rule --help")
 	}
 	if action == "list" {
@@ -117,12 +117,7 @@ func (store rulePackStore) runCommand(ctx context.Context, args []string, out io
 		}
 		var data []byte
 		if seedFile != "" {
-			file, err := os.Open(seedFile)
-			if err != nil {
-				return err
-			}
-			data, err = io.ReadAll(io.LimitReader(file, maxRulePackBytes+1))
-			file.Close()
+			data, err = readRulePackFile(seedFile)
 			if err != nil {
 				return err
 			}
@@ -142,12 +137,13 @@ func (store rulePackStore) runCommand(ctx context.Context, args []string, out io
 		}
 		messages = append(messages, message)
 	case "update":
-		if len(registry.Sources) == 0 && len(parameters) == 0 {
-			data, err := store.download(ctx, officialRulePackURL)
-			if err != nil {
-				return err
-			}
-			message, err := store.stageTree(ctx, &registry, officialRulePackURL, data, "official", map[string]bool{}, map[string]bool{})
+		installedOfficial := false
+		for _, source := range registry.Sources {
+			installedOfficial = installedOfficial || source.ID == "official"
+		}
+		bootstrap := len(registry.Sources) == 0 && len(parameters) == 0 || !installedOfficial && len(parameters) == 1 && (parameters[0] == "official" || parameters[0] == officialRulePackURL)
+		if seedFile != "" || bootstrap || len(parameters) == 1 && (parameters[0] == "official" || parameters[0] == officialRulePackURL) {
+			message, err := store.prepareOfficial(ctx, &registry, seedFile, unpin)
 			if err != nil {
 				return err
 			}

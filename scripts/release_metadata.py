@@ -63,10 +63,9 @@ class Findo < Formula
   end
 
   def post_install
-    unless Kernel.system((bin/"findo").to_s, "rule", "add",
-                         "https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml",
-                         "--file", (pkgshare/"official.yaml").to_s, "--if-missing")
-      opoo "Official rules need trust confirmation. Run findo rule update in a terminal."
+    unless Kernel.system((bin/"findo").to_s, "rule", "update", "official",
+                         "--file", (pkgshare/"official.yaml").to_s)
+      opoo "Official rules could not be refreshed. Run findo rule update official."
     end
   end
 

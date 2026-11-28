@@ -126,7 +126,7 @@ With a selection, `c` and `d` act on **all selected items, including items hidde
 
 ## Rule packages
 
-Core file and project rules ship with findo. App rules update independently through versioned YAML packages with a namespace, update URL, and optional inherited sources. Installation discloses the rules and asks whether to trust the sources; the default is no.
+Core file and project rules ship with findo. App rules update independently through versioned YAML packages with a namespace, update URL, and optional inherited sources. The fixed official source is trusted by default and refreshed when installing or updating findo. Third-party sources require a trust confirmation, defaulting to no.
 
 ```sh
 findo rule list
@@ -136,7 +136,7 @@ findo rule disable official
 findo rule enable official
 findo rule add https://example.com/team.yaml
 findo rule del https://example.com/team.yaml
-findo ~/Program -q 'rule:cleanup@official'
+findo cleanup ~/Program
 ```
 
 Local files in `~/.config/findo/rules.d/` load automatically. Use `rule:clean@namespace` to select a rule when names collide. See [rule packages, inheritance, and rollback](docs/rule-packages.md) (Chinese).

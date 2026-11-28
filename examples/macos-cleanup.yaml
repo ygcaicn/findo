@@ -1,7 +1,7 @@
 version: 1
 
 # Install and trust the official pack for cleanup and coredevice-deltas.
-# dev-cache and dev-dependencies belong to core.
+# The cleanup groups, including dev-cache and dev-dependencies, belong to official.
 # Load this optional file to add custom combinations of those rules.
 rules:
   cleanup-large:
@@ -10,4 +10,4 @@ rules:
 
   cleanup-with-dependencies:
     name: 安装缓存、构建产物、依赖与虚拟环境
-    query: "rule:cleanup@official or rule:dev-dependencies@core"
+    query: "rule:cleanup@official or rule:dev-dependencies@official"

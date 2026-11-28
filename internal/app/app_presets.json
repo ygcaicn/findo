@@ -1,15 +1,5 @@
 [
   {
-    "id": "dev-cache",
-    "name": "开发工具缓存与构建产物",
-    "query": "rule:xcode or rule:swift or rule:rust or rule:gradle or rule:node-build or rule:python-cache or rule:python-build or rule:python-bytecode or rule:package-cache"
-  },
-  {
-    "id": "dev-dependencies",
-    "name": "项目依赖与虚拟环境（需要重新安装）",
-    "query": "rule:node_modules or rule:venv"
-  },
-  {
     "id": "node_modules",
     "name": "Node.js 项目依赖",
     "aliases": [

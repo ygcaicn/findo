@@ -412,5 +412,6 @@
   "是否信任以上来源并安装？[y/N] ": "Trust these sources and install? [y/N] ",
   "已通过 --trust 明确信任以上来源。": "Explicitly trusted these sources with --trust.",
   "启用": "Enabled",
-  "禁用": "Disabled"
+  "禁用": "Disabled",
+  "正在更新官方规则…": "Refreshing official rules…"
 }

@@ -110,6 +110,13 @@ func newRuleCatalog(presets []appPreset) (*ruleCatalog, error) {
 			candidates[short] = append(candidates[short], qualified)
 		}
 	}
+	// Keep qualified references written for 0.10.0 working after the groups
+	// move to the official pack, without creating ambiguous short names.
+	for _, legacy := range []string{"dev-cache", "dev-dependencies"} {
+		if catalog.names[legacy+"@core"] == "" && catalog.names[legacy+"@official"] != "" {
+			catalog.names[legacy+"@core"] = catalog.names[legacy+"@official"]
+		}
+	}
 	for short, choices := range candidates {
 		if len(choices) == 1 {
 			catalog.names[short] = catalog.names[choices[0]]

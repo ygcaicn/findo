@@ -13,6 +13,10 @@ import (
 func (store rulePackStore) confirmTrust(registry *rulePackRegistry, out io.Writer, trust bool) error {
 	var pending []int
 	for i, source := range registry.Sources {
+		if source.ID == "official" && source.URL == officialRulePackURL && source.UpdateURL == officialRulePackURL {
+			registry.Sources[i].Trusted = true
+			continue
+		}
 		if !source.Trusted {
 			pending = append(pending, i)
 		}

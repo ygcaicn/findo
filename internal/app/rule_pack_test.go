@@ -28,7 +28,7 @@ func installOfficialRulesFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.runCommand(context.Background(), []string{"add", officialRulePackURL, "--file", officialRulePackFixture(t), "--if-missing", "--trust"}, io.Discard); err != nil {
+	if err := store.runCommand(context.Background(), []string{"add", officialRulePackURL, "--file", officialRulePackFixture(t), "--if-missing"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -186,7 +186,7 @@ func TestRulePackDeleteChecksDependenciesAndUsesURL(t *testing.T) {
 func TestRulePackOfficialSeedIsIdempotentAndCoreWorksWithoutPacks(t *testing.T) {
 	store := ruleStoreFixture(t)
 	listing := runRuleFixture(t, store, "list")
-	if !strings.Contains(listing, "dev-cache") || strings.Contains(listing, "coredevice-deltas") {
+	if !strings.Contains(listing, "xcode@core") || strings.Contains(listing, "coredevice-deltas") {
 		t.Fatal(listing)
 	}
 	if _, err := os.Stat(store.root); !os.IsNotExist(err) {
@@ -194,7 +194,7 @@ func TestRulePackOfficialSeedIsIdempotentAndCoreWorksWithoutPacks(t *testing.T) 
 	}
 	installOfficialRulesFixture(t)
 	listing = runRuleFixture(t, store, "list")
-	if !strings.Contains(listing, "official · 1.0.0") || !strings.Contains(listing, "coredevice-deltas") {
+	if !strings.Contains(listing, "official · 1.0.1") || !strings.Contains(listing, "coredevice-deltas") {
 		t.Fatal(listing)
 	}
 	original, _ := os.ReadFile(store.registryPath())
@@ -465,7 +465,7 @@ func TestRulesDirectoryLoadsAndSourcesOnlyListsURLs(t *testing.T) {
 	}
 	installOfficialRulesFixture(t)
 	sources := runRuleFixture(t, store, "sources")
-	if !strings.Contains(sources, officialRulePackURL) || !strings.Contains(sources, "1.0.0") || strings.Contains(sources, "coredevice-deltas") || strings.Contains(sources, first) {
+	if !strings.Contains(sources, officialRulePackURL) || !strings.Contains(sources, "1.0.1") || strings.Contains(sources, "coredevice-deltas") || strings.Contains(sources, first) {
 		t.Fatal(sources)
 	}
 	// Editing a local file is visible on the next load without an install or update.

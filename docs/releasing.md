@@ -82,4 +82,4 @@ ruby -c dist/findo.rb
 
 ## 独立发布规则
 
-应用规则通过 `rules/official.yaml` 独立发布。修改规则、提升包内版本、运行 `make check` 与 `make distribution-check` 后合入主分支，用户运行 `findo rule update` 即可获取。无需创建程序版本标签；详细协议和回滚方式见[规则包管理](rule-packages.md)。二进制压缩包附带 `official.yaml` 作为离线初始快照，安装时登记固定更新 URL 并询问信任；Homebrew 同时保存快照到 pkgshare。
+应用规则通过 `rules/official.yaml` 独立发布。修改规则、提升包内版本、运行 `make check` 与 `make distribution-check` 后合入主分支，用户运行 `findo rule update` 即可获取。无需创建程序版本标签；详细协议和回滚方式见[规则包管理](rule-packages.md)。二进制压缩包附带 `official.yaml` 作为离线初始快照，安装与更新时自动刷新默认可信的官方 URL，网络不可用时使用快照；Homebrew 同时保存快照到 pkgshare。

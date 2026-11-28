@@ -1,10 +1,10 @@
 # 清理规则集
 
-官方规则包提供 CoreDevice 安装缓存与 `cleanup` 组合，核心保留开发工具缓存和构建产物识别。首次安装官方包时需审阅来源与路径并确认信任，之后用 `findo rule update` 独立更新规则，无需重新发布程序。详见[规则包管理](rule-packages.md)。
+官方规则包提供 `cleanup`、`coredevice-deltas`、`dev-cache` 与 `dev-dependencies`。安装或升级程序时会自动准备官方包，默认信任，无需确认；日常可用 `findo rule update official` 独立更新。核心保留这些组合所复用的通用项目识别规则。详见[规则包管理](rule-packages.md)。
 
 ```sh
-# 首次安装并确认信任；安装器已经完成时可跳过
-findo rule update
+# 手动刷新或补装官方包（安装器已自动完成）
+findo rule update official
 
 # 查看规则、来源与路径
 findo rule list
@@ -13,11 +13,13 @@ findo rule list
 findo -q 'rule:coredevice-deltas'
 
 # 合并固定缓存来源与指定工作目录中的构建产物
-findo ~/Program -q 'rule:cleanup'
+findo cleanup ~/Program
 
 # 先查看实际扫描范围
 findo ~/Program -q 'rule:cleanup' --explain
 ```
+
+`findo cleanup ~/Program` 等效于 `findo ~/Program -q 'rule:cleanup'`，也支持额外查询、原生 find 条件和索引参数。例如 `findo cleanup ~/Program -q 'size:+100M' --explain`。
 
 进入列表后查看大小、预览并选择，按 `d` 移入废纸篓，`u` 撤回。规则负责发现候选项；只有执行文件操作才会移动数据。
 
@@ -26,11 +28,11 @@ findo ~/Program -q 'rule:cleanup' --explain
 | 规则 | 内容 | 清理后的影响 |
 | --- | --- | --- |
 | `coredevice-deltas@official` | CoreDevice 的 `AppInstallationBinaryDeltas` 下每个 app 的目录 | 后续设备安装可能重新生成差分缓存；应在当前安装结束后清理 |
-| `dev-cache` | 下表中的开发缓存和构建产物 | 重新构建、运行工具或下载依赖时生成，首次运行可能变慢 |
-| `dev-dependencies` | 工作目录内的 `node_modules` 和 Python 虚拟环境 | 需要重新安装依赖；单独选择此规则 |
+| `dev-cache@official` | 下表中的开发缓存和构建产物 | 重新构建、运行工具或下载依赖时生成，首次运行可能变慢 |
+| `dev-dependencies@official` | 工作目录内的 `node_modules` 和 Python 虚拟环境 | 需要重新安装依赖；单独选择此规则 |
 | `cleanup@official` | `coredevice-deltas` 与 `dev-cache` 的并集 | 合并以上两类候选项 |
 
-`dev-cache` 复用现有内置规则：
+`dev-cache@official` 复用现有核心规则：
 
 | 内置规则 | 典型目标 |
 | --- | --- |

@@ -16,7 +16,7 @@ import (
 )
 
 // Release builds override this value with -ldflags -X.
-var version = "0.10.0"
+var version = "0.10.1"
 
 type options struct {
 	autoRefresh      bool
@@ -89,6 +89,7 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 		fmt.Fprintln(out, tr("\n用法：findo [目录 ...] [find 查询参数] [-q '表达式']"))
 		fmt.Fprintln(out, "      findo update")
 		fmt.Fprintln(out, "      findo rule list | sources | update | add <url> | del <url>")
+		fmt.Fprintln(out, "      findo cleanup ~/Program")
 		fmt.Fprintln(out, tr("\n示例：findo ~/Downloads -q '(.mp4 or .pdf) size:+1G mtime:+7d !backup'"))
 		fmt.Fprintln(out, "      findo ~/Downloads ~/Program -q 'rule:doc or .mp4 or rule:photo'")
 		fmt.Fprintln(out, "      findo -q 'rule:wework' -c ~/Desktop/work-collect")
@@ -320,6 +321,9 @@ func (opts options) scanLocation() string {
 
 // Run parses CLI arguments and runs the interactive cleaner.
 func Run(args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "cleanup" {
+		args = append([]string{"-q", "rule:cleanup"}, args[1:]...)
+	}
 	if len(args) > 0 && args[0] == "rule" {
 		return runRuleCommand(args[1:], out)
 	}

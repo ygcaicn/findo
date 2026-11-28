@@ -123,6 +123,7 @@ func newerStableVersion(current, latest string) (bool, error) {
 }
 
 type selfUpdater struct {
+	updated                    bool
 	executable, currentVersion string
 	apiBase, downloadBase      string
 	client                     *http.Client
@@ -169,7 +170,19 @@ func runUpdate(args []string, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	return updater.update(ctx, out)
+	if err := updater.update(ctx, out); err != nil {
+		return err
+	}
+	if updater.updated {
+		// The new installer already prepared official rules.
+		return nil
+	}
+	fmt.Fprintln(out, tr("正在更新官方规则…"))
+	store, err := newRulePackStore()
+	if err != nil {
+		return err
+	}
+	return store.runCommand(ctx, []string{"update", "official", "--lang", language()}, out)
 }
 
 func (updater selfUpdater) download(ctx context.Context, url string, limit int64) ([]byte, error) {
@@ -215,7 +228,7 @@ func installerChecksum(manifest []byte) (string, error) {
 	return checksum, nil
 }
 
-func (updater selfUpdater) update(ctx context.Context, out io.Writer) error {
+func (updater *selfUpdater) update(ctx context.Context, out io.Writer) error {
 	channel, err := detectInstallChannel(updater.executable)
 	if err != nil {
 		return err
@@ -295,6 +308,7 @@ func (updater selfUpdater) update(ctx context.Context, out io.Writer) error {
 	if err := command.Run(); err != nil {
 		return fmt.Errorf(tr("自动更新失败：%w"), err)
 	}
+	updater.updated = true
 	fmt.Fprintf(out, tr("更新完成：findo %s\n"), strings.TrimPrefix(release.TagName, "v"))
 	return nil
 }

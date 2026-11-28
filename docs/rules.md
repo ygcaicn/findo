@@ -16,7 +16,7 @@ findo --rules-file examples/findo-rules.yaml -q 'rule:wework-media' --explain
 
 [完整示例](../examples/findo-rules.yaml)可直接使用。
 
-[规则包管理](rule-packages.md)支持 URL 订阅、YAML 继承、namespace、版本更新和回滚。[清理规则集](cleanup.md)中的 CoreDevice 与企业微信规则由官方包提供；`dev-cache`、`dev-dependencies` 等通用项目规则保留在核心。
+[规则包管理](rule-packages.md)支持 URL 订阅、YAML 继承、namespace、版本更新和回滚。[清理规则集](cleanup.md)中的 CoreDevice 与企业微信规则由官方包提供；`cleanup`、`dev-cache`、`dev-dependencies` 均由官方包提供，核心只保留通用文件和项目识别规则。
 
 ## 搜索规则
 

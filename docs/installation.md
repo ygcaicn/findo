@@ -27,7 +27,7 @@ Homebrew 优先下载对应架构的固定版本 bottle 并检查 SHA-256，不�
 
 ## 官方规则的初始安装
 
-安装器为官方规则登记更新 URL，并在首次安装前披露路径与风险、询问是否信任，默认拒绝。没有交互终端时核心程序仍可安装；之后运行 `findo rule update` 完成规则安装和确认。`findo rule list` 展示规则，`findo rule sources` 仅显示订阅元数据。重新安装程序保留已安装规则版本与固定状态；详见[规则包管理](rule-packages.md)。
+安装器自动安装、刷新默认可信的官方规则，优先使用线上最新版，网络不可用时使用随包快照或已有较新缓存；没有交互终端也可完成。`findo update` 也会刷新官方规则。第三方规则首次安装仍需确认信任。`findo rule list` 展示规则，`findo rule sources` 仅显示订阅元数据。重新安装程序会刷新未固定的官方规则，并保留手动固定状态；详见[规则包管理](rule-packages.md)。
 
 ## curl / GitHub
 
