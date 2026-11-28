@@ -69,7 +69,7 @@ func badgeValues(values ...string) *[]string { return &values }
 func builtinPresentation() (map[string]classifierSpec, map[string]badgeSpec) {
 	classifiers := map[string]classifierSpec{}
 	add := func(id, when, icon, category, tip string, priority int) {
-		classifiers[id] = classifierSpec{When: when, Priority: &priority, Category: category, Display: displaySpec{Icon: textValue(icon), Tip: textValue(tip)}}
+		classifiers[id] = classifierSpec{Namespace: "core", When: when, Priority: &priority, Category: category, Display: displaySpec{Icon: textValue(icon), Tip: textValue(tip)}}
 	}
 	add("file", "type:f", "📄", "file", tr("普通文件"), 0)
 	add("directory", "type:d", "📁", "directory", tr("文件夹"), 0)
@@ -147,10 +147,10 @@ func newPresentationEngine(configuration appConfiguration, catalog *ruleCatalog)
 		engine.badges[id] = badge
 	}
 	for id, spec := range configuration.Classifiers {
-		if !validPresetName(id) {
+		if !validQualifiedRuleName(id) {
 			return nil, fmt.Errorf(tr("无效识别器 id：%s"), id)
 		}
-		when, err := parseListSearchWithRules(spec.When, catalog)
+		when, err := parseListSearchWithRules(spec.When, catalog.inNamespace(spec.Namespace))
 		if err != nil {
 			return nil, fmt.Errorf(tr("识别器 %s：%w"), id, err)
 		}
@@ -217,7 +217,7 @@ func newPresentationEngine(configuration appConfiguration, catalog *ruleCatalog)
 		engine.classifiers = append(engine.classifiers, presentationClassifier{id: id, spec: spec, when: when, labels: labels})
 	}
 	for id, badge := range engine.badges {
-		if !validPresetName(id) || badge.Label == "" {
+		if !validQualifiedRuleName(id) || badge.Label == "" {
 			return nil, fmt.Errorf(tr("无效 badge：%s"), id)
 		}
 	}

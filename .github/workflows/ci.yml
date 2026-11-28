@@ -53,7 +53,7 @@ jobs:
           make build
           ./bin/findo --version
           ./bin/findo --help
-          ./bin/findo --list-rules
+          ./bin/findo rule list
           ./bin/findo . -q 'match:*.go' --explain
       - name: Exercise the TUI in a PTY
         env:

@@ -22,7 +22,7 @@ def generate(directory: Path, repository: str, tag: str) -> None:
         with tarfile.open(archive, "r:gz") as contents:
             members = contents.getmembers()
             names = [member.name for member in members]
-            required = {"findo", "LICENSE", "README.md", "README.en.md", "CHANGELOG.md"}
+            required = {"findo", "official.yaml", "LICENSE", "README.md", "README.en.md", "CHANGELOG.md"}
             if set(names) != required or len(names) != len(required):
                 raise ValueError(f"{name}: unexpected archive contents")
             if any(not member.isfile() for member in members):
@@ -59,11 +59,20 @@ class Findo < Formula
 
   def install
     bin.install "findo"
+    pkgshare.install "official.yaml"
+  end
+
+  def post_install
+    unless Kernel.system((bin/"findo").to_s, "rule", "add",
+                         "https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml",
+                         "--file", (pkgshare/"official.yaml").to_s, "--if-missing")
+      opoo "Official rules need trust confirmation. Run findo rule update in a terminal."
+    end
   end
 
   test do
     assert_equal "findo #{{version}}", shell_output("#{{bin}}/findo --version").strip
-    assert_match "photo", shell_output("#{{bin}}/findo --list-rules")
+    assert_match "photo", shell_output("#{{bin}}/findo rule list")
     (testpath/"sample.txt").write("findo formula test")
     assert_match testpath.to_s, shell_output("#{{bin}}/findo #{{testpath}} --explain")
   end

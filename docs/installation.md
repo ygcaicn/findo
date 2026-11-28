@@ -25,6 +25,10 @@ brew untap ygcaicn/findo
 
 Homebrew 优先下载对应架构的固定版本 bottle 并检查 SHA-256，不在用户机器上编译。标准 bottle 在 macOS 15 上生成；未覆盖的旧系统会走 formula 安装流程，Homebrew 可能检查开发工具链。希望直接安装原生包时可使用下面的 curl 方式。预发布版本不会更新 tap。
 
+## 官方规则的初始安装
+
+安装器为官方规则登记更新 URL，并在首次安装前披露路径与风险、询问是否信任，默认拒绝。没有交互终端时核心程序仍可安装；之后运行 `findo rule update` 完成规则安装和确认。`findo rule list` 展示规则，`findo rule sources` 仅显示订阅元数据。重新安装程序保留已安装规则版本与固定状态；详见[规则包管理](rule-packages.md)。
+
 ## curl / GitHub
 
 ```sh

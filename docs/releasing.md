@@ -21,7 +21,7 @@ Release 依次执行：
 5. 稳定版调用 Homebrew bottles 工作流，从该 Release 的原生包安装到独立的 Homebrew keg，执行 `brew test` 和终端冒烟；使用 `brew bottle` 为两种架构打包。
 6. 使用 `brew bottle --merge` 合并元数据，校验 bottle SHA-256 后上传，最后由 `github-actions[bot]` 更新默认分支 `Formula/findo.rb`。项目仓库即 Homebrew tap，不需要另一个仓库或 PAT。
 
-发布文件为 `findo_darwin_arm64.tar.gz`、`findo_darwin_amd64.tar.gz`、`install.sh`、`SHA256SUMS` 和 `findo.rb`。两个压缩包分别包含 `findo`、MIT 许可证、双语 README 与 CHANGELOG。GitHub 自动提供标签源码包。稳定版另外提供标准 `*.bottle.tar.gz` 与合并后的 `findo.bottle.rb`；Homebrew 通过 bottle 直接安装，不触发源码构建检查。
+发布文件为 `findo_darwin_arm64.tar.gz`、`findo_darwin_amd64.tar.gz`、`install.sh`、`SHA256SUMS` 和 `findo.rb`。两个压缩包分别包含 `findo`、`official.yaml`、MIT 许可证、双语 README 与 CHANGELOG。GitHub 自动提供标签源码包。稳定版另外提供标准 `*.bottle.tar.gz` 与合并后的 `findo.bottle.rb`；Homebrew 通过 bottle 直接安装，不触发源码构建检查。
 
 ## 首次配置
 
@@ -79,3 +79,7 @@ ruby -c dist/findo.rb
 若受分支保护限制，下载 Release 中的 `findo.bottle.rb`，提交到默认分支 `Formula/findo.rb` 后合并即可；无需重建发布包。多个版本发布期间应等当前流程结束再打下一个标签，避免 formula 更新的并发 push 冲突。
 
 已公开版本发现缺陷时发新版本；回退时可用 `FINDO_VERSION` 固定旧版本。预发布不更新 tap，使用显式标签安装。
+
+## 独立发布规则
+
+应用规则通过 `rules/official.yaml` 独立发布。修改规则、提升包内版本、运行 `make check` 与 `make distribution-check` 后合入主分支，用户运行 `findo rule update` 即可获取。无需创建程序版本标签；详细协议和回滚方式见[规则包管理](rule-packages.md)。二进制压缩包附带 `official.yaml` 作为离线初始快照，安装时登记固定更新 URL 并询问信任；Homebrew 同时保存快照到 pkgshare。

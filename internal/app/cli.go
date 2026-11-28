@@ -16,7 +16,7 @@ import (
 )
 
 // Release builds override this value with -ldflags -X.
-var version = "0.9.0"
+var version = "0.10.0"
 
 type options struct {
 	autoRefresh      bool
@@ -62,7 +62,7 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 	flags.SetOutput(out)
 	flags.SortFlags = false
 	var queries []string
-	var help, showVersion, listRules, explain, autoRefresh, includeCloud bool
+	var help, showVersion, explain, autoRefresh, includeCloud bool
 	var collectPath string
 	var rulesFiles []string
 	var indexValues []string
@@ -82,13 +82,13 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 	flags.StringArrayVar(&rulesFiles, "rules-file", nil, tr("加载 YAML/JSON 规则和展示配置，可重复；默认读取 ~/.config/findo/rules.yaml"))
 	flags.StringVar(&iconMode, "icons", "emoji", tr("图标模式：emoji、text 或 none"))
 	flags.StringVar(&requestedLanguage, "lang", "auto", tr("界面语言：auto、en、zh-CN 或 zh-TW；默认跟随系统"))
-	flags.BoolVar(&listRules, "list-rules", false, tr("列出规则、扫描范围及嵌套表达式"))
 	flags.BoolVarP(&help, "help", "h", false, tr("显示帮助"))
 	flags.BoolVarP(&showVersion, "version", "v", false, tr("显示版本"))
 	flags.Usage = func() {
 		fmt.Fprintln(out, tr("findo — 查找、预览、选择、清理、收集"))
 		fmt.Fprintln(out, tr("\n用法：findo [目录 ...] [find 查询参数] [-q '表达式']"))
 		fmt.Fprintln(out, "      findo update")
+		fmt.Fprintln(out, "      findo rule list | sources | update | add <url> | del <url>")
 		fmt.Fprintln(out, tr("\n示例：findo ~/Downloads -q '(.mp4 or .pdf) size:+1G mtime:+7d !backup'"))
 		fmt.Fprintln(out, "      findo ~/Downloads ~/Program -q 'rule:doc or .mp4 or rule:photo'")
 		fmt.Fprintln(out, "      findo -q 'rule:wework' -c ~/Desktop/work-collect")
@@ -97,7 +97,7 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 		fmt.Fprintln(out, "      findo ~/Downloads -q 'rule:doc or rule:wework' --explain")
 		fmt.Fprintln(out, "      findo ~ --index-root -q 'rule:doc'")
 		fmt.Fprintln(out, "      findo ~ --index -q 'rule:doc'")
-		fmt.Fprintln(out, "      findo --list-rules")
+		fmt.Fprintln(out, "      findo rule list")
 		fmt.Fprintln(out, tr("\n原生 find 条件与整个 query 按 AND 组合，包含固定路径的规则分支。"))
 		fmt.Fprintln(out, tr("正则、目录汇总大小等由补充判断保证与列表搜索一致。"))
 		fmt.Fprintln(out, tr("已移除 --rule、--include、--exclude、--type 和 -x；使用 query 或原生 find。"))
@@ -139,10 +139,6 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 	presenter, err := newPresentationEngine(configuration, catalog)
 	if err != nil {
 		return options{}, false, err
-	}
-	if listRules {
-		printAppPresets(out, presets)
-		return options{}, true, nil
 	}
 	if len(indexValues) > 0 && len(rootIndexValues) > 0 {
 		return options{}, false, fmt.Errorf("%s", tr("不能同时使用 --index 和 --index-root"))
@@ -324,6 +320,9 @@ func (opts options) scanLocation() string {
 
 // Run parses CLI arguments and runs the interactive cleaner.
 func Run(args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "rule" {
+		return runRuleCommand(args[1:], out)
+	}
 	if len(args) > 0 && args[0] == "update" {
 		return runUpdate(args[1:], out)
 	}

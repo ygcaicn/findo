@@ -56,6 +56,12 @@ main() {
     [ "$actual" = "$expected" ] || fail 'SHA-256 mismatch; nothing was installed'
     # Extract only the executable into a private directory, never into the destination.
     tar -xzf "$temporary/$archive" -C "$temporary" findo
+    has_rule_snapshot=0
+    if tar -tzf "$temporary/$archive" | LC_ALL=C /usr/bin/grep -Fxq official.yaml; then
+        tar -xzf "$temporary/$archive" -C "$temporary" official.yaml
+        [ -f "$temporary/official.yaml" ] && [ ! -L "$temporary/official.yaml" ] || fail 'archive does not contain a regular official rule pack'
+        has_rule_snapshot=1
+    fi
     [ -f "$temporary/findo" ] && [ ! -L "$temporary/findo" ] || fail 'archive does not contain a regular findo binary'
     chmod 755 "$temporary/findo"
     installed_version=$("$temporary/findo" --version)
@@ -76,6 +82,13 @@ main() {
     mv -f "$staged" "$install_dir/findo"
     mv -f "$receipt_staged" "$install_dir/.findo-install"
     printf 'Installed %s to %s/findo\n' "$installed_version" "$install_dir"
+    # Register the update URL using the verified archive's offline snapshot.
+    # Reinstalling the binary preserves an existing subscription and pinned version.
+    if [ "$has_rule_snapshot" = 1 ] && ! "$install_dir/findo" rule add \
+        https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml \
+        --file "$temporary/official.yaml" --if-missing; then
+        printf 'Official rules were not installed; run: findo rule update\n' >&2
+    fi
     case ":${PATH:-}:" in
         *":$install_dir:"*) ;;
         *) printf 'Add this directory to PATH in ~/.zshrc or your shell profile:\n  export PATH="%s:$PATH"\n' "$install_dir" ;;

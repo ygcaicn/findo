@@ -71,7 +71,7 @@ func TestHelpAndVersionDoNotNeedDirectory(t *testing.T) {
 
 func TestRuleFlagAndListingNames(t *testing.T) {
 	var output bytes.Buffer
-	if _, done, err := parseOptions([]string{"--list-rules"}, &output); err != nil || !done || !strings.Contains(output.String(), "venv") {
+	if err := Run([]string{"rule", "list"}, &output); err != nil || !strings.Contains(output.String(), "venv") {
 		t.Fatalf("rule listing failed: %s %v", output.String(), err)
 	}
 	if _, _, err := parseOptions([]string{"--app", "node_modules"}, io.Discard); err == nil {
@@ -95,7 +95,7 @@ func TestRootSymlinkResolved(t *testing.T) {
 }
 
 func TestRemovedFilterFlagsAreRejected(t *testing.T) {
-	for _, flag := range []string{"--include", "--exclude", "--type", "-x", "--rule"} {
+	for _, flag := range []string{"--include", "--exclude", "--type", "-x", "--rule", "--list-rules"} {
 		if _, _, err := parseOptions([]string{t.TempDir(), flag, "mp4"}, io.Discard); err == nil {
 			t.Errorf("removed flag %s accepted", flag)
 		}

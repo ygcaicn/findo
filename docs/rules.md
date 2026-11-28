@@ -6,15 +6,17 @@ findo 的定位是：**查找、预览、选择、清理、收集**。查询定�
 
 默认在 `$XDG_CONFIG_HOME/findo` 中寻找第一个存在的 `rules.yaml`、`rules.yml` 或 `rules.json`。未设置 XDG_CONFIG_HOME 时使用 `~/.config/findo`。读取时不创建目录。
 
-`--rules-file` 可重复指定。加载顺序为内置、默认用户文件、显式文件；同一实际文件只加载一次。JSON 使用与 YAML 相同的对象结构，旧 JSON 数组格式继续支持。
+`--rules-file` 可重复指定。加载顺序为核心、已安装规则包、默认用户文件、rules.d、显式文件；同一实际文件只加载一次。JSON 使用与 YAML 相同的对象结构，旧 JSON 数组格式继续支持。
 
 ~~~sh
 findo ~/Program --rules-file examples/findo-rules.yaml -q 'rule:workspace'
-findo --rules-file examples/findo-rules.yaml --list-rules
+findo rule list --rules-file examples/findo-rules.yaml
 findo --rules-file examples/findo-rules.yaml -q 'rule:wework-media' --explain
 ~~~
 
 [完整示例](../examples/findo-rules.yaml)可直接使用。
+
+[规则包管理](rule-packages.md)支持 URL 订阅、YAML 继承、namespace、版本更新和回滚。[清理规则集](cleanup.md)中的 CoreDevice 与企业微信规则由官方包提供；`dev-cache`、`dev-dependencies` 等通用项目规则保留在核心。
 
 ## 搜索规则
 
@@ -68,7 +70,7 @@ rules:
 
 绝对路径保留，`~` / `~/` 展开主目录；其他路径以**当前规则文件的目录**为基准。paths 支持文件系统 glob，星号匹配一个路径段；缺失匹配视为空结果。根可以是目录或单个普通文件。查询的 match: 通配符则可跨目录。
 
-子规则未指定根时继承上下文；子规则显式 replace 使用自己的根。比如固定缓存来源里的 files: rule:doc 会在缓存来源筛选文档；内置 wework 使用 replace，独立于输入根。
+子规则未指定根时继承上下文；子规则显式 replace 使用自己的根。比如固定缓存来源里的 files: rule:doc 会在缓存来源筛选文档；官方包的 wework 使用 replace，独立于输入根。
 
 ### 可编程 resolver
 
@@ -111,7 +113,7 @@ classifiers:
 
 metadata 的 `values` 是自定义字符串字典，可返回 app、设备、项目或任意领域的信息。字段名使用字母、数字、下划线，且不能以数字开头；模板用 `{meta.字段名}` 引用。`values: {}` 表示没有识别结果，缺失字段为空字符串。多个命中识别器的字段按应用顺序合并，同名字段由后者覆盖。元数据只影响展示，操作使用扫描得到的真实路径。
 
-目录调用只在当前查询引用该来源时执行（包含用于排除结果的否定引用）；加载配置、`--list-rules` 和无关查询不会调用它。`--explain` 会解析实际来源，因此会执行目录 resolver。识别调用只作用于通过完整查询且命中 when 的条目。同一轮扫描缓存目录解析结果与同一程序、同一路径的元数据结果，列表搜索不再次调用；刷新重新解析。脚本应适合重复、只读调用。
+目录调用只在当前查询引用该来源时执行（包含用于排除结果的否定引用）；加载配置、`rule list` 和无关查询不会调用它。`--explain` 会解析实际来源，因此会执行目录 resolver。识别调用只作用于通过完整查询且命中 when 的条目。同一轮扫描缓存目录解析结果与同一程序、同一路径的元数据结果，列表搜索不再次调用；刷新重新解析。脚本应适合重复、只读调用。
 
 默认每次调用超时 3 秒，`timeout_ms` 可设为 1～60000，0 使用默认值。stdout/stderr 各限制 1 MiB。取消扫描会取消当前调用。程序调用或协议失败会报错；动态来源中无法访问的路径会跳过，并在扫描统计和 explain 中披露。元数据解析失败会保留条目、使用名称 fallback，并将错误写入提示。
 

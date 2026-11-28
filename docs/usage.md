@@ -17,7 +17,7 @@
 ./bin/findo ~/Downloads -q '(.pdf size:+1G) or rule:wework' --explain
 ./bin/findo ~/Downloads -iname '*.mp4' -size +100M -q '!backup'
 ./bin/findo ~/Downloads -type d -path '*.git'
-./bin/findo --list-rules
+./bin/findo rule list
 ~~~
 
 启动使用 `--query/-q`。整个表达式用引号包住，避免括号与通配符先被 shell 处理。重复 `-q` 按 AND 组合。未指定根时使用当前目录，多根、重叠目录和符号链接别名合并去重。
@@ -76,7 +76,7 @@ findo ~/Downloads -q '((.mp4 or .pdf) size:+1G mtime:+7d !backup) or rule:wework
 
 `-t` 原样交给系统 find，本机类型条件使用 `-type`。`-- -x` 表示原生 find 的同文件系统遍历选项。
 
-## 内置规则与来源
+## 规则与来源
 
 | 规则 | 查找内容 | 来源 |
 | --- | --- | --- |
@@ -89,11 +89,15 @@ findo ~/Downloads -q '((.mp4 or .pdf) size:+1G mtime:+7d !backup) or rule:wework
 | `python` | 缓存、构建产物、字节码和虚拟环境 | 输入根内项目 |
 | `swift` / `rust` | .build / target 编译目录 | 输入根内项目 |
 | `gradle` / `node-build` | Gradle / 前端构建缓存 | 输入根内项目 |
-| `wework` | 企业微信账号 Caches 中的文件 | 固定应用路径 |
+| `wework@official` | 官方包：企业微信账号 Caches 中的文件 | 固定应用路径 |
 | `xcode` | DerivedData、SDK 缓存、项目 build | 固定路径与项目 |
 | `package-cache` | npm、pnpm、Yarn、pip、uv、Gradle 共享缓存 | 固定用户路径 |
+| `coredevice-deltas@official` | 官方包：CoreDevice 设备安装差分缓存，按 app 目录汇总 | 固定用户路径 |
+| `dev-cache` | 开发工具缓存与构建产物 | 固定路径与输入根内项目 |
+| `dev-dependencies` | Node.js 依赖与 Python 虚拟环境 | 输入根内项目 |
+| `cleanup@official` | 官方包：CoreDevice 安装缓存与 dev-cache 并集 | 子规则决定 |
 
-文件类型按扩展名判断，`--list-rules` 可查看完整类型与路径。
+文件类型按扩展名判断，`findo rule list` 按来源展示规则与路径，`findo rule sources` 仅列 URL 订阅信息。官方包安装需要确认信任，详见[规则包管理](rule-packages.md)。
 
 固定规则独立于输入根；仅查询固定规则时，不校验或扫描传入根。混合查询按分支选择来源：`(rule:wework .pdf) or .av` 表示企业微信缓存中的 PDF，加输入根中的 .av；`rule:wework rule:doc` 在企业微信来源中进一步筛选文档。
 
@@ -107,7 +111,7 @@ findo ~/Downloads -q '((.mp4 or .pdf) size:+1G mtime:+7d !backup) or rule:wework
 
 ~~~sh
 findo ~/Program --rules-file examples/findo-rules.yaml -q 'rule:workspace'
-findo --rules-file examples/findo-rules.yaml --list-rules
+findo rule list --rules-file examples/findo-rules.yaml
 findo ~/Downloads --icons text -q 'rule:doc'
 ~~~
 

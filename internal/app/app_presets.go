@@ -15,13 +15,15 @@ import (
 var builtinAppPresets []byte
 
 type appPreset struct {
-	Sources  []sourceSpec `json:"sources,omitempty"`
-	Override bool         `json:"override,omitempty"`
-	Query    string       `json:"query,omitempty"`
-	ID       string       `json:"id"`
-	Name     string       `json:"name"`
-	Rules    []appRule    `json:"rules"`
-	Aliases  []string     `json:"aliases,omitempty"`
+	Description ruleDescription `json:"description,omitempty"`
+	Namespace   string          `json:"-"`
+	Sources     []sourceSpec    `json:"sources,omitempty"`
+	Override    bool            `json:"override,omitempty"`
+	Query       string          `json:"query,omitempty"`
+	ID          string          `json:"id"`
+	Name        string          `json:"name"`
+	Rules       []appRule       `json:"rules"`
+	Aliases     []string        `json:"aliases,omitempty"`
 }
 
 type appRule struct {
@@ -159,10 +161,10 @@ func parseAppNames(values []string, presets []appPreset) ([]string, error) {
 		for _, name := range strings.Split(value, ",") {
 			name = strings.ToLower(strings.TrimSpace(name))
 			if name == "" {
-				return nil, fmt.Errorf("%s", tr("--rule 的规则名不能为空；--list-rules 查看内置规则"))
+				return nil, fmt.Errorf("%s", tr("--rule 的规则名不能为空；findo rule list 查看内置规则"))
 			}
 			if available[name] == "" {
-				return nil, fmt.Errorf(tr("未知规则 %q；--list-rules 查看内置规则"), name)
+				return nil, fmt.Errorf(tr("未知规则 %q；findo rule list 查看内置规则"), name)
 			}
 			name = available[name]
 			if !seen[name] {
@@ -172,7 +174,7 @@ func parseAppNames(values []string, presets []appPreset) ([]string, error) {
 		}
 	}
 	if len(names) == 0 {
-		return nil, fmt.Errorf("%s", tr("--rule 需要至少一个规则名；--list-rules 查看内置规则"))
+		return nil, fmt.Errorf("%s", tr("--rule 需要至少一个规则名；findo rule list 查看内置规则"))
 	}
 	return names, nil
 }
@@ -191,7 +193,7 @@ func resolveAppTargets(names []string, presets []appPreset, home string, ruleRoo
 			}
 		}
 		if preset == nil {
-			return nil, fmt.Errorf(tr("未知规则 %q；--list-rules 查看内置规则"), name)
+			return nil, fmt.Errorf(tr("未知规则 %q；findo rule list 查看内置规则"), name)
 		}
 		for _, rule := range preset.Rules {
 			seen := make(map[string]bool)
@@ -259,9 +261,12 @@ func resolveAppTargets(names []string, presets []appPreset, home string, ruleRoo
 
 func printAppPresets(out io.Writer, presets []appPreset) {
 	for _, preset := range presets {
-		fmt.Fprintf(out, "%s · %s\n", preset.ID, preset.Name)
+		fmt.Fprintf(out, "%s · %s\n", safeText(preset.ID), safeText(preset.Name))
+		if description := preset.Description.text(); description != "" {
+			fmt.Fprintf(out, "  %s\n", safeText(description))
+		}
 		if preset.Query != "" {
-			fmt.Fprintf(out, "  query: %s\n", preset.Query)
+			fmt.Fprintf(out, "  query: %s\n", safeText(preset.Query))
 		}
 		for index, source := range preset.Sources {
 			mode := source.Roots.Mode
@@ -273,7 +278,7 @@ func printAppPresets(out io.Writer, presets []appPreset) {
 				fmt.Fprintf(out, "    resolver: %q\n", resolver.Command)
 			}
 			for _, path := range source.Roots.Paths {
-				fmt.Fprintf(out, "    %s\n", path)
+				fmt.Fprintf(out, "    %s\n", safeText(path))
 			}
 			for _, selection := range []struct {
 				label string
@@ -286,11 +291,11 @@ func printAppPresets(out io.Writer, presets []appPreset) {
 				if selection.query == selectAll {
 					value = tr("全部")
 				}
-				fmt.Fprintf(out, "    %s: %s\n", selection.label, value)
+				fmt.Fprintf(out, "    %s: %s\n", selection.label, safeText(value))
 			}
 		}
 		for _, rule := range preset.Rules {
-			fmt.Fprintf(out, "  %s\n", rule.Name)
+			fmt.Fprintf(out, "  %s\n", safeText(rule.Name))
 			if rule.Scope == "" {
 				fmt.Fprintln(out, tr("    固定路径：独立于传入根目录"))
 			}
@@ -298,28 +303,28 @@ func printAppPresets(out io.Writer, presets []appPreset) {
 				fmt.Fprintln(out, tr("    整目录：递归汇总大小，整体收集或移入废纸篓"))
 			}
 			if rule.Scope == "project" {
-				fmt.Fprintf(out, tr("    项目内递归查找：%s（目录参数指定起点，默认当前目录）\n"), strings.Join(rule.DirectoryNames, ", "))
+				fmt.Fprintf(out, tr("    项目内递归查找：%s（目录参数指定起点，默认当前目录）\n"), safeText(strings.Join(rule.DirectoryNames, ", ")))
 			}
 			if rule.Scope == "roots" {
 				fmt.Fprintln(out, tr("    在指定的全部扫描根中查找文件，省略根时使用当前目录"))
 			}
 			if rule.RequireMarkers {
-				fmt.Fprintf(out, tr("    父目录项目标识：%s\n"), strings.Join(rule.ProjectMarkers, ", "))
+				fmt.Fprintf(out, tr("    父目录项目标识：%s\n"), safeText(strings.Join(rule.ProjectMarkers, ", ")))
 			}
 			if len(rule.DirectoryMarkers) > 0 {
-				fmt.Fprintf(out, tr("    候选目录内标识文件：%s\n"), strings.Join(rule.DirectoryMarkers, ", "))
+				fmt.Fprintf(out, tr("    候选目录内标识文件：%s\n"), safeText(strings.Join(rule.DirectoryMarkers, ", ")))
 			}
 			if len(rule.ExcludeAncestors) > 0 {
-				fmt.Fprintf(out, tr("    排除祖先目录：%s\n"), strings.Join(rule.ExcludeAncestors, ", "))
+				fmt.Fprintf(out, tr("    排除祖先目录：%s\n"), safeText(strings.Join(rule.ExcludeAncestors, ", ")))
 			}
 			for _, path := range rule.Paths {
-				fmt.Fprintf(out, "    %s\n", path)
+				fmt.Fprintf(out, "    %s\n", safeText(path))
 			}
 			if len(rule.Include) > 0 {
-				fmt.Fprintf(out, tr("    包含：%s\n"), strings.Join(rule.Include, ","))
+				fmt.Fprintf(out, tr("    包含：%s\n"), safeText(strings.Join(rule.Include, ",")))
 			}
 			if len(rule.Exclude) > 0 {
-				fmt.Fprintf(out, tr("    排除：%s\n"), strings.Join(rule.Exclude, ","))
+				fmt.Fprintf(out, tr("    排除：%s\n"), safeText(strings.Join(rule.Exclude, ",")))
 			}
 		}
 	}

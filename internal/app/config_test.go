@@ -186,7 +186,10 @@ rules:
 	}
 }
 func TestConfigurationDoesNotCreateOutputDirectories(t *testing.T) {
-	home, root, _ := queryFixture(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	root := filepath.Dir(writeFixture(t, home, "Downloads/photo.jpg", "photo").path)
 	var ignored strings.Builder
 	if err := Run([]string{root, "-q", "rule:photo", "--explain"}, &ignored); err != nil {
 		t.Fatal(err)

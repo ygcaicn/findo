@@ -183,7 +183,7 @@ func TestUnusedResolverAndMetadataFailure(t *testing.T) {
 	home, root, files := queryFixture(t)
 	config := resolverConfig(t, home, resolverHelper(t, "fail"), resolverHelper(t, "fail"), "replace")
 	// Neither listing rules nor querying an unrelated rule executes this hook.
-	if err := Run([]string{"--rules-file", config, "--list-rules"}, io.Discard); err != nil {
+	if err := Run([]string{"rule", "list", "--rules-file", config}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	_, result := scanQueryOptions(t, root, "--rules-file", config, "-q", "rule:doc")

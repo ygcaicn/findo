@@ -132,7 +132,7 @@ findo ~/Program --index-root -q 'rule:venv'
 
 `c` / `d` 在有选择时处理**全部已选项，包括被搜索隐藏的项**；无选择时处理当前项。收集是移动，省略 `-c` 时首次收集会创建 `~/Desktop/collect_YYYYMMDD.HHMMSS`。撤回记录按扫描根持久保存，重新打开相同扫描根后仍可恢复最近 100 步；恢复时不会覆盖已有同名文件。移入废纸篓后仍占用磁盘，直到用户清空废纸篓。
 
-## 内置规则与扩展
+## 核心规则与动态规则包
 
 | 规则 | 内容 |
 | --- | --- |
@@ -142,11 +142,29 @@ findo ~/Program --index-root -q 'rule:venv'
 | `python` / `venv` | Python 缓存、构建产物、字节码和虚拟环境 |
 | `xcode` / `swift` / `rust` / `gradle` | 对应项目的构建资源 |
 | `package-cache` | npm、pnpm、Yarn、pip、uv、Gradle 共享下载缓存 |
-| `wework` | 企业微信的固定缓存来源 |
+| `coredevice-deltas@official` | 官方包：CoreDevice 设备安装差分缓存，按 app 目录汇总 |
+| `dev-cache` / `dev-dependencies` | 开发缓存与构建产物 / 项目依赖与虚拟环境 |
+| `cleanup@official` | 官方包：安装缓存与开发缓存、构建产物的并集 |
+| `wework@official` | 官方包：企业微信的固定缓存来源 |
 
-`findo --list-rules` 查看完整规则。可以用 `label:cache/build/environment` 细分 Python 等资源。固定来源规则使用自己的路径；普通规则相对于输入目录查找，详见[规则说明](docs/rules.md)。
+`findo rule list` 查看完整规则。可以用 `label:cache/build/environment` 细分 Python 等资源。固定来源规则使用自己的路径；普通规则相对于输入目录查找，详见[规则说明](docs/rules.md)。
 
 默认读取 `~/.config/findo/rules.yaml`，也可重复传入 `--rules-file` 加载配置。规则可嵌套，resolver 可通过 JSON 协议发现动态来源。参考[完整配置示例](examples/findo-rules.yaml)与[macOS 缓存 resolver](examples/macos-cache-resolver.py)。
+
+[官方清理规则包](rules/official.yaml)随安装器登记，首次安装需确认信任；之后独立更新，无需升级程序：
+
+```sh
+findo rule list                   # 按来源展示规则
+findo rule sources                # 只看 URL、namespace、版本与状态
+findo rule update                 # 全部来源；也可追加 namespace 或 URL
+findo rule disable official
+findo rule enable official
+findo rule add https://example.com/team.yaml
+findo rule del https://example.com/team.yaml
+findo ~/Program -q 'rule:cleanup@official'
+```
+
+将本地 YAML 放进 `~/.config/findo/rules.d/` 即可自动加载。同名规则可用 `rule:clean@namespace` 指定；YAML 继承、多语言 description、自包含更新 URL、版本历史与回滚见[规则包管理](docs/rule-packages.md)。[清理规则集](docs/cleanup.md)列出具体缓存范围。
 
 ## 文档与参与
 

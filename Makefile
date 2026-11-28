@@ -23,6 +23,7 @@ fmt-check:
 
 install:
 	CGO_ENABLED=1 go install -trimpath -ldflags "$(LDFLAGS)" ./cmd/findo
+	CGO_ENABLED=1 go run ./cmd/findo rule add https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml --file rules/official.yaml --if-missing
 
 distribution-check:
 	sh -n install.sh scripts/package.sh

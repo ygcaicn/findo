@@ -164,7 +164,7 @@ classifiers:
 `)
 	opts, result := scanQueryOptions(t, root, "-q", "rule:personal")
 	assertScanPaths(t, result, []string{files["photo"].path})
-	if len(opts.configFiles) != 1 || opts.configFiles[0] != path || result.files[0].presentation.icon != "🌄" {
+	if len(opts.configFiles) != 2 || opts.configFiles[1] != path || result.files[0].presentation.icon != "🌄" {
 		t.Fatal("default user config was not applied")
 	}
 	override := configFixture(t, home, "override.json", `{"version":1,"rules":{"photo":{"override":true,"query":"match:*.pdf"}}}`)

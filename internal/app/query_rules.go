@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,8 @@ func (binding *ruleBinding) key() string {
 }
 
 type ruleCatalog struct {
+	namespace      string
+	ambiguous      map[string][]string
 	labelDependent map[string]bool
 	labelMask      uint64
 	ruleIndex      map[string]int
@@ -77,22 +80,46 @@ func (catalog *ruleCatalog) canonical(name string) string {
 	if catalog == nil {
 		return ""
 	}
-	return catalog.names[strings.ToLower(strings.TrimSpace(name))]
+	name = strings.ToLower(strings.TrimSpace(name))
+	if !strings.Contains(name, "@") && catalog.namespace != "" {
+		if scoped := catalog.names[name+"@"+catalog.namespace]; scoped != "" {
+			return scoped
+		}
+	}
+	return catalog.names[name]
 }
 func newRuleCatalog(presets []appPreset) (*ruleCatalog, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
 	}
-	catalog := &ruleCatalog{labelDependent: map[string]bool{}, ruleIndex: map[string]int{}, sources: map[string][]sourceProgram{}, sourceMatchers: map[string]*searchNode{}, presets: presets, home: home, names: map[string]string{}, queries: map[string]listSearch{}, bindings: map[string][]*ruleBinding{}}
+	catalog := &ruleCatalog{ambiguous: map[string][]string{}, labelDependent: map[string]bool{}, ruleIndex: map[string]int{}, sources: map[string][]sourceProgram{}, sourceMatchers: map[string]*searchNode{}, presets: presets, home: home, names: map[string]string{}, queries: map[string]listSearch{}, bindings: map[string][]*ruleBinding{}}
+	// Qualified names always resolve; short names resolve only when unique.
+	candidates := map[string][]string{}
+	for _, preset := range presets {
+		for _, name := range append([]string{preset.ID}, preset.Aliases...) {
+			qualified := name
+			if !strings.Contains(name, "@") {
+				qualified += "@core"
+			}
+			if catalog.names[qualified] != "" {
+				return nil, fmt.Errorf(tr("重复规则或别名：%s"), qualified)
+			}
+			catalog.names[qualified] = preset.ID
+			short := strings.Split(name, "@")[0]
+			candidates[short] = append(candidates[short], qualified)
+		}
+	}
+	for short, choices := range candidates {
+		if len(choices) == 1 {
+			catalog.names[short] = catalog.names[choices[0]]
+		} else {
+			sort.Strings(choices)
+			catalog.ambiguous[short] = choices
+		}
+	}
 	for _, preset := range presets {
 		catalog.ruleIndex[preset.ID] = len(catalog.ruleIndex)
-		for _, name := range append([]string{preset.ID}, preset.Aliases...) {
-			if catalog.names[name] != "" {
-				return nil, fmt.Errorf(tr("重复规则或别名：%s"), name)
-			}
-			catalog.names[name] = preset.ID
-		}
 		for index, rule := range preset.Rules {
 			binding := &ruleBinding{id: preset.ID, title: preset.Name, index: index, rule: rule, include: compileExtensionMatcher(rule.filter.include, true), exclude: compileExtensionMatcher(rule.filter.exclude, false), compiledTypes: true}
 			if rule.Scope != "project" && rule.Scope != "roots" {
@@ -117,7 +144,7 @@ func newRuleCatalog(presets []appPreset) (*ruleCatalog, error) {
 		if preset.Query == "" {
 			continue
 		}
-		query, err := parseListSearchWithRules(preset.Query, catalog)
+		query, err := parseListSearchWithRules(preset.Query, catalog.inNamespace(presetNamespace(preset)))
 		if err != nil {
 			return nil, fmt.Errorf(tr("规则 %s：%w"), preset.ID, err)
 		}
@@ -140,7 +167,7 @@ func newRuleCatalog(presets []appPreset) (*ruleCatalog, error) {
 				query := listSearch{}
 				if selection.value != selectAll {
 					var err error
-					query, err = parseListSearchWithRules(string(selection.value), catalog)
+					query, err = parseListSearchWithRules(string(selection.value), catalog.inNamespace(presetNamespace(preset)))
 					if err != nil {
 						return nil, fmt.Errorf(tr("规则 %s source %d：%w"), preset.ID, index+1, err)
 					}
@@ -292,7 +319,7 @@ func newRuleCatalog(presets []appPreset) (*ruleCatalog, error) {
 		if !usesSource(preset.ID, map[string]bool{}) {
 			continue
 		}
-		plan, err := newQueryPlan("rule:"+preset.ID, catalog, findQuery{})
+		plan, err := newQueryPlan("rule:"+preset.ID, catalog.inNamespace(presetNamespace(preset)), findQuery{})
 		if err != nil {
 			return nil, fmt.Errorf(tr("规则 %s：%w"), preset.ID, err)
 		}
@@ -427,4 +454,11 @@ func bindingInputRoots(binding *ruleBinding, roots []scanTarget, path string) []
 		}
 	}
 	return result
+}
+
+func presetNamespace(preset appPreset) string {
+	if preset.Namespace != "" {
+		return preset.Namespace
+	}
+	return "core"
 }

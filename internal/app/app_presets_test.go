@@ -18,6 +18,7 @@ func TestWeWorkAppUsesAllProfileCachesAndCLIFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	installOfficialRulesFixture(t)
 	profiles := filepath.Join(home, "Library/Containers/com.tencent.WeWorkMac/Data/Documents/Profiles")
 	video := writeFixture(t, profiles, "A9CBDA73B4A8BD8CD78727A46B769769/Caches/nested/video.mp4", "123")
 	archive := writeFixture(t, profiles, "other-account/Caches/archive.zip", "12345")
@@ -31,7 +32,7 @@ func TestWeWorkAppUsesAllProfileCachesAndCLIFilters(t *testing.T) {
 			args = append(args, "-q", "!match:*.zip")
 		}
 		opts, done, err := parseOptions(args, io.Discard)
-		if err != nil || done || !reflect.DeepEqual(opts.apps, []string{"wework"}) || len(opts.targets) != 2 {
+		if err != nil || done || !reflect.DeepEqual(opts.apps, []string{"wework@official"}) || len(opts.targets) != 2 {
 			t.Fatalf("app options: %+v done=%v err=%v", opts, done, err)
 		}
 		model := newModel(opts)
@@ -49,8 +50,49 @@ func TestWeWorkAppUsesAllProfileCachesAndCLIFilters(t *testing.T) {
 	}
 }
 
+func TestInstalledCleanupWithoutExplicitRulesFile(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	example, err := filepath.Abs(filepath.Join("..", "..", "examples", "macos-cleanup.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	installOfficialRulesFixture(t)
+	root := filepath.Join(home, "workspace")
+	deltas := filepath.Join(home, "Library/Containers/com.apple.CoreDevice.CoreDeviceService/Data/Library/Caches/AppInstallationBinaryDeltas")
+	reflectCache := filepath.Join(deltas, "app.reflect.personal.test")
+	affineCache := filepath.Join(deltas, "app.affine.personal.test")
+	writeFixture(t, reflectCache, "versions/one.delta", "reflect")
+	writeFixture(t, affineCache, "two.delta", "affine")
+	writeFixture(t, deltas, ".DS_Store", "metadata")
+	writeFixture(t, home, "Library/Containers/com.apple.CoreDevice.CoreDeviceService/Data/Documents/keep.txt", "user data")
+	packageCache := filepath.Dir(writeFixture(t, home, ".npm/_cacache/content", "package").path)
+	writeFixture(t, root, "rust/Cargo.toml", "[package]\nname='example'\n")
+	writeFixture(t, root, "rust/target/debug/artifact", "build")
+	writeFixture(t, root, "node/package.json", `{"name":"example"}`)
+	dependencies := filepath.Dir(writeFixture(t, root, "node/node_modules/dependency", "dependency").path)
+	environment := filepath.Dir(writeFixture(t, root, "python/.venv/pyvenv.cfg", "home=/python").path)
+	writeFixture(t, root, "source.py", "source")
+	t.Chdir(root)
+
+	want := []string{reflectCache, affineCache, packageCache, filepath.Join(root, "rust/target")}
+	for _, query := range []string{"rule:cleanup", "rule:cleanup label:cleanable"} {
+		_, result := scanQueryOptions(t, "-q", query)
+		assertScanPaths(t, result, want)
+	}
+	_, result := scanQueryOptions(t, "-q", "rule:coredevice-deltas label:cache label:rebuildable")
+	assertScanPaths(t, result, []string{reflectCache, affineCache})
+	_, result = scanQueryOptions(t, "--rules-file", example, "-q", "rule:cleanup-with-dependencies")
+	assertScanPaths(t, result, append(want, dependencies, environment))
+}
+
 func TestRuleOptionsRejectUnknownAndMissingSourcesStayEmpty(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	installOfficialRulesFixture(t)
 	for _, expression := range []string{"rule:unknown", "rule:wework or rule:unknown", "rule:"} {
 		if _, _, err := parseOptions([]string{"-q", expression}, io.Discard); err == nil {
 			t.Fatalf("invalid rule accepted: %s", expression)
@@ -62,7 +104,7 @@ func TestRuleOptionsRejectUnknownAndMissingSourcesStayEmpty(t *testing.T) {
 		t.Fatal("missing fixed sources must not fall back")
 	}
 	var output bytes.Buffer
-	if _, done, err := parseOptions([]string{"--list-rules"}, &output); err != nil || !done || !strings.Contains(output.String(), "Profiles/*/Caches") {
+	if err := Run([]string{"rule", "list"}, &output); err != nil || !strings.Contains(output.String(), "Profiles/*/Caches") {
 		t.Fatalf("listing: %v %s", err, output.String())
 	}
 }

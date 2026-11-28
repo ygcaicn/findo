@@ -169,7 +169,7 @@ func splitFindArgs(args []string) ([]string, findQuery, error) {
 				}
 				continue
 			}
-			if name == "--auto-refresh" || name == "--include-cloud" || arg == "--help" || arg == "-h" || arg == "--version" || arg == "-v" || arg == "--list-rules" || arg == "--explain" ||
+			if name == "--auto-refresh" || name == "--include-cloud" || arg == "--help" || arg == "-h" || arg == "--version" || arg == "-v" || arg == "rule list" || arg == "--explain" ||
 				strings.HasPrefix(arg, "-q") || strings.HasPrefix(arg, "-c") {
 				app = append(app, arg)
 				continue

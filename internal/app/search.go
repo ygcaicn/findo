@@ -366,7 +366,10 @@ func (parser *listSearchParser) parseUnary(depth int) (*searchNode, error) {
 			parser.rules = true
 			name := parser.catalog.canonical(token.value)
 			if name == "" {
-				return nil, searchErrorAt(token.pos, tr("未知规则 ")+token.value+tr("；--list-rules 查看规则"))
+				if choices := parser.catalog.ambiguous[strings.ToLower(token.value)]; len(choices) > 0 {
+					return nil, searchErrorAt(token.pos, "Ambiguous rule "+token.value+"; use rule:"+strings.Join(choices, " or rule:"))
+				}
+				return nil, searchErrorAt(token.pos, tr("未知规则 ")+token.value+tr("；findo rule list 查看规则"))
 			}
 			node.token.value = name
 			parser.fold = true

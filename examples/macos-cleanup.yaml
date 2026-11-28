@@ -1,0 +1,13 @@
+version: 1
+
+# Install and trust the official pack for cleanup and coredevice-deltas.
+# dev-cache and dev-dependencies belong to core.
+# Load this optional file to add custom combinations of those rules.
+rules:
+  cleanup-large:
+    name: 大于 100 MiB 的安装缓存与构建产物
+    query: "rule:cleanup@official size:+100M"
+
+  cleanup-with-dependencies:
+    name: 安装缓存、构建产物、依赖与虚拟环境
+    query: "rule:cleanup@official or rule:dev-dependencies@core"

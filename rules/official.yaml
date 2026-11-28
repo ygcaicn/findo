@@ -1,0 +1,57 @@
+schema_version: 1
+namespace: official
+version: 1.0.0
+description:
+  zh-CN: macOS 应用安装缓存与开发构建产物清理规则
+  zh-TW: macOS 應用程式安裝快取與開發建置產物清理規則
+  en: Cleanup rules for macOS app installation caches and development build output
+update_url: https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml
+min_findo_version: 0.10.0
+
+config:
+  version: 1
+  rules:
+    coredevice-deltas:
+      name: CoreDevice 设备安装差分缓存
+      description:
+        zh-CN: 按应用汇总设备安装差分缓存，安装完成后可清理。
+        zh-TW: 按應用程式彙總裝置安裝差分快取，安裝完成後可清理。
+        en: Device installation delta caches grouped by app; clean after installation finishes.
+      sources:
+        - roots:
+            mode: replace
+            paths:
+              - "~/Library/Containers/com.apple.CoreDevice.CoreDeviceService/Data/Library/Caches/AppInstallationBinaryDeltas/*"
+          select:
+            directories: true
+    wework:
+      name: 企业微信
+      description:
+        zh-CN: 企业微信各账号 Caches 中的文件。
+        zh-TW: 企業微信各帳號 Caches 中的檔案。
+        en: Files in each WeCom account cache.
+      sources:
+        - roots:
+            mode: replace
+            paths:
+              - "~/Library/Containers/com.tencent.WeWorkMac/Data/Documents/Profiles/*/Caches"
+          select:
+            files: true
+    cleanup:
+      name: 安装缓存与开发构建产物
+      description:
+        zh-CN: 合并 CoreDevice 安装缓存与核心开发缓存规则。
+        zh-TW: 合併 CoreDevice 安裝快取與核心開發快取規則。
+        en: Combines CoreDevice installation caches with core development caches.
+      query: "rule:coredevice-deltas or rule:dev-cache@core"
+  classifiers:
+    coredevice-deltas:
+      when: "rule:coredevice-deltas"
+      priority: 210
+      category: cache.coredevice
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "📲"
+        badges: [rebuildable]
+        secondary: "CoreDevice · 安装差分缓存"
+        tip: "设备安装结束后可清理；后续安装可能重新生成差分缓存"

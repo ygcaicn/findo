@@ -1,5 +1,16 @@
 # 版本记录
 
+## 0.10.0 — 2026-11-28
+
+- 新增独立规则包管理：`findo rule list` 按 URL 与本地文件分组显示规则，`findo rule sources` 只列来源、版本与状态；移除 `--list-rules`。
+- `rule add <url>` / `del <url>` 管理订阅，`rule update` 支持全部来源、指定 namespace 或 URL；启用与禁用支持订阅包及本地 namespace。
+- 规则包采用 YAML/JSON，自带 namespace、独立版本、更新 URL、继承来源及多语言 description。同名规则可用 `rule:clean@namespace` 指定，短名称存在歧义时提示完整名称。
+- 新增 `rule history`、`rollback` 和 `update --unpin`；内容校验、兼容版本与依赖校验成功后原子切换，多来源失败时保留当前版本。
+- 首次安装及新增继承来源、更换更新 URL 时披露规则和路径并询问信任，默认拒绝；远程包不允许可执行 resolver，普通启动只读取本地规则。
+- 自动加载 `~/.config/findo/rules.d/` 中的本地 YAML/JSON，支持本地继承、namespace、多语言描述与持久启停状态。
+- 通用文件与开发项目规则保留在核心，CoreDevice 安装差分缓存、企业微信及 cleanup 组合移入官方规则包 1.0.0；包的最低 findo 版本为 0.10.0。
+- curl、Homebrew 和源码安装附带官方规则快照并登记独立更新 URL；重新安装程序保留既有规则版本和固定状态。
+
 ## 0.9.0 — 2026-11-28
 
 ### 使用变化与兼容性

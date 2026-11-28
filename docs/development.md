@@ -54,9 +54,9 @@ FINDO_TEST_PREVIEW=1 FINDO_TEST_PREVIEW_FILE='/absolute/path/video.mov' \
 
 原生代码可用 clang-format 格式化；Go 的标准检查不额外要求安装 clang-format。
 
-## 扩展应用预设
+## 扩展规则
 
-修改 `internal/app/app_presets.json`，添加应用条目后重新构建，无需改动扫描逻辑：
+应用规则优先放在 `rules/official.yaml`，提升包版本后独立发布，无需重编译。开发流程、继承、namespace 与信任验证见[规则包管理](rule-packages.md)。`internal/app/app_presets.json` 仅保留稳定的核心规则；其原子格式示例：
 
 ```json
 {
@@ -94,7 +94,7 @@ FINDO_TEST_PREVIEW=1 FINDO_TEST_PREVIEW_FILE='/absolute/path/video.mov' \
 
 项目路径限定在扫描起点内。名称模式不含路径分隔符；`require_markers` 检查直接父目录，`directory_markers` 要求候选内存在普通标识文件（如 pyvenv.cfg）。`exclude_ancestors` 对完整祖先目录生效，包括扫描起点上方的 pnpm-store；`skip_dirs` 约束扫描起点下的遍历。整目录规则不填写扩展名过滤。全局规则可用 `project_plist` / `project_key` 定位项目。新增规则只需改 JSON。
 
-多条规则匹配后合并；文件规则继续叠加 CLI 过滤，整目录规则只接受列表搜索。未知字段、重复应用 ID、无效路径模式及类型规则会被拒绝。`app_presets_test.go` 验证多账号、多应用、多规则、目录重叠去重，以及 CLI/find 过滤的组合行为。运行 `make check` 后可用 `./bin/findo --list-rules` 查看已打包的配置。
+多条规则匹配后合并；文件规则继续叠加 CLI 过滤，整目录规则只接受列表搜索。未知字段、重复应用 ID、无效路径模式及类型规则会被拒绝。`app_presets_test.go` 验证多账号、多应用、多规则、目录重叠去重，以及 CLI/find 过滤的组合行为。运行 `make check` 后可用 `./bin/findo rule list` 查看已打包的配置。
 
 `scan_directories_test.go` 验证项目识别、标识约束、符号链接、目录去重和窄窗口显示；默认 macOS 目录收集测试只移动临时目录。`FINDO_TEST_TRASH=1 go test ./internal/app -run TestNativeDirectoryTrashUndoIntegration -v` 验证测试目录的真实废纸篓移动与撤回。
 
@@ -102,7 +102,7 @@ FINDO_TEST_PREVIEW=1 FINDO_TEST_PREVIEW_FILE='/absolute/path/video.mov' \
 
 GitHub CI、双架构 Release、Homebrew formula 与安装器的完整流程见[发布指南](releasing.md)。本地可运行 `make distribution-check` 验证分发脚本，`make package VERSION=0.8.0` 打包当前 macOS 架构；正式版本由标签注入。面向用户的三种安装方式见[安装说明](installation.md)。
 
-`bin/` 和 `dist/` 被 Git 忽略。源码发布包应包含 `cmd/`、`internal/`、`docs/`、`examples/`、Go 模块文件、README 和 Makefile，不包含缓存宿主、用户终端配置或测试临时文件。
+`bin/` 和 `dist/` 被 Git 忽略。源码发布包应包含 `cmd/`、`internal/`、`docs/`、`examples/`、`rules/`、Go 模块文件、README 和 Makefile，不包含缓存宿主、用户终端配置或测试临时文件。
 
 ## 组合规则和查询编译
 

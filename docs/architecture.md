@@ -7,7 +7,11 @@ cmd/findo/             CLI 入口
 internal/app/
   cli.go                  参数解析与 TUI 启停
   app_presets.go/json      内置原子规则、项目识别与兼容格式
-  config.go                YAML/JSON 加载、合并、覆盖与校验
+  config.go                YAML/JSON 加载、继承、合并、rules.d 与校验
+  rule_pack.go             URL 订阅、不可变快照、继承依赖与版本注册表
+  rule_command.go          rule list/sources/add/del/update/history/rollback
+  rule_namespace.go        namespace 隔离与短名称消歧
+  rule_trust.go            安装风险披露与默认拒绝的信任确认
   i18n.go / locales/       系统语言与简体/繁体/英文文案
   query_walk.go           快速遍历、前置过滤与有界并发 stat
   compiled_types.go       编译后的扩展名匹配
@@ -56,7 +60,8 @@ internal/app/
   native_preview_darwin.*  AppKit / AVKit 宿主
   *_test.go               单元与可选集成测试
 docs/                     使用、架构、开发与字体文档
-examples/                 可选终端配置
+rules/                    独立发布的官方规则包
+examples/                 可选规则与终端配置
 bin/                      本机构建产物（忽略）
 ```
 

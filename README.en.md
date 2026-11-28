@@ -124,6 +124,23 @@ Startup queries implicitly add `!Library/CloudStorage` by default. Pass `--inclu
 
 With a selection, `c` and `d` act on **all selected items, including items hidden by the current filter**. Otherwise they act on the current item. Collection moves files; the default destination is `~/Desktop/collect_YYYYMMDD.HHMMSS`, created on first use. Undo records persist for the same scan roots, retain the latest 100 steps, and never overwrite a conflicting file. Trashed files occupy disk space until Trash is emptied.
 
+## Rule packages
+
+Core file and project rules ship with findo. App rules update independently through versioned YAML packages with a namespace, update URL, and optional inherited sources. Installation discloses the rules and asks whether to trust the sources; the default is no.
+
+```sh
+findo rule list
+findo rule sources
+findo rule update  # or append a namespace / subscribed URL
+findo rule disable official
+findo rule enable official
+findo rule add https://example.com/team.yaml
+findo rule del https://example.com/team.yaml
+findo ~/Program -q 'rule:cleanup@official'
+```
+
+Local files in `~/.config/findo/rules.d/` load automatically. Use `rule:clean@namespace` to select a rule when names collide. See [rule packages, inheritance, and rollback](docs/rule-packages.md) (Chinese).
+
 ## Documentation and contributing
 
 The detailed guides are currently in Chinese: [Usage](docs/usage.md), [rules](docs/rules.md), [indexes](docs/indexes.md), [architecture](docs/architecture.md), [development](docs/development.md), and [release process](docs/releasing.md).

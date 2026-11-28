@@ -58,6 +58,7 @@ func TestIndexOptionalPathAndStableAutomaticPaths(t *testing.T) {
 
 func TestAutomaticIndexRejectsMissingFixedSource(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	installOfficialRulesFixture(t)
 	if _, _, err := parseOptions([]string{"--index-root", "-q", "rule:wework"}, io.Discard); err == nil {
 		t.Fatal("empty fixed sources need a clear indexing error")
 	}
@@ -329,6 +330,7 @@ func TestExistingIndexDoesNotRunSourceResolverBeforeFirstScreen(t *testing.T) {
 func TestWeWorkSourceRootsUseIndependentAutomaticIndexes(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	installOfficialRulesFixture(t)
 	var roots []string
 	for _, account := range []string{"account-a", "account-b"} {
 		root := filepath.Join(home, "Library/Containers/com.tencent.WeWorkMac/Data/Documents/Profiles", account, "Caches")

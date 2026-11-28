@@ -16,8 +16,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def archive(path, version="0.8.0", binary_mode=0o755):
     with tarfile.open(path, "w:gz") as output:
-        for name in ("findo", "LICENSE", "README.md", "README.en.md", "CHANGELOG.md"):
-            data = (f"#!/bin/sh\nprintf 'findo {version}\\n'\n" if name == "findo" else name).encode()
+        for name in ("findo", "official.yaml", "LICENSE", "README.md", "README.en.md", "CHANGELOG.md"):
+            if name == "findo":
+                data = (f"#!/bin/sh\n" +
+                        'if [ "$1" = rule ]; then\n' +
+                        '  [ "$2" = add ] && [ "$4" = --file ] && [ -f "$5" ] && [ "$6" = --if-missing ] || exit 1\n' +
+                        "  printf '%s\\n' \"$3\" >> \"$FIXTURE_RULE_LOG\"\n" +
+                        '  [ "${FIXTURE_RULE_FAIL:-0}" = 0 ]\n' +
+                        '  exit $?\nfi\n' +
+                        f"printf 'findo {version}\\n'\n").encode()
+            elif name == "official.yaml":
+                data = (ROOT / "rules/official.yaml").read_bytes()
+            else:
+                data = name.encode()
             member = tarfile.TarInfo(name)
             member.size = len(data)
             member.mode = binary_mode if name == "findo" else 0o644
@@ -47,6 +58,7 @@ class DistributionTests(unittest.TestCase):
             "FINDO_VERSION": "latest",
             "FIXTURE_ASSETS": str(self.assets),
             "FIXTURE_LOG": str(self.root / "requests.log"),
+            "FIXTURE_RULE_LOG": str(self.root / "rules.log"),
             "FIXTURE_OS": "Darwin",
             "FIXTURE_ARCH": "arm64",
             "FIXTURE_MACOS": "15.0",
@@ -101,6 +113,20 @@ shutil.copyfile(source, args[args.index("--output") + 1])
         self.assertEqual(sum(url.endswith("/latest") for url in urls), 2)
         self.assertEqual(sum("/download/v0.8.0/" in url for url in urls), 4)
         self.assertFalse(list(self.destination.glob(".findo.*")))
+
+    def test_installer_registers_official_rules_from_verified_snapshot(self):
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "rules.log").read_text().strip(),
+                         "https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml")
+        self.assertIn('pkgshare.install "official.yaml"', (self.assets / "findo.rb").read_text())
+        self.assertIn('def post_install', (self.assets / "findo.rb").read_text())
+
+    def test_rule_seed_failure_preserves_working_binary_and_reports_retry(self):
+        result = self.install(FIXTURE_RULE_FAIL="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("findo rule update", result.stderr)
+        self.assertTrue(os.access(self.destination / "findo", os.X_OK))
 
     def test_explicit_version_skips_latest_lookup(self):
         result = self.install(FINDO_VERSION="0.8.0")

@@ -22,6 +22,7 @@ func queryFixture(t *testing.T) (string, string, map[string]fileEntry) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	installOfficialRulesFixture(t)
 	root := filepath.Join(home, "Downloads")
 	files := map[string]fileEntry{}
 	for key, path := range map[string]string{
@@ -266,7 +267,7 @@ func TestCustomProjectRulePathsApplyToNegation(t *testing.T) {
 
 func TestComposedRuleListingAndSourceDisappearance(t *testing.T) {
 	var listing bytes.Buffer
-	if _, done, err := parseOptions([]string{"--list-rules"}, &listing); err != nil || !done ||
+	if err := Run([]string{"rule", "list"}, &listing); err != nil ||
 		!strings.Contains(listing.String(), "rule:photo or rule:audio or rule:video") {
 		t.Fatalf("listing must explain nested rules: %v %s", err, listing.String())
 	}
