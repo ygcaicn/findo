@@ -132,7 +132,7 @@ func (store rulePackStore) runCommand(ctx context.Context, args []string, out io
 		if sourceURL == officialRulePackURL {
 			expectedID = "official"
 		}
-		message, err := store.stageTree(ctx, &registry, sourceURL, data, expectedID, map[string]bool{}, map[string]bool{})
+		message, err := store.stageTree(ctx, &registry, sourceURL, data, expectedID, seedFile, map[string]bool{}, map[string]bool{})
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func (store rulePackStore) runCommand(ctx context.Context, args []string, out io
 			if err != nil {
 				return fmt.Errorf("%s: %w", source.ID, err)
 			}
-			message, err := store.stageTree(ctx, &registry, source.URL, data, source.ID, map[string]bool{}, resolved)
+			message, err := store.stageTree(ctx, &registry, source.URL, data, source.ID, "", map[string]bool{}, resolved)
 			if err != nil {
 				return err
 			}

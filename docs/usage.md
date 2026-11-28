@@ -121,7 +121,7 @@ findo /Applications -q 'type:d path:*.app maxdepth:2 size:+2G'
 | `coredevice-deltas@official` | 官方包：CoreDevice 设备安装差分缓存，按 app 目录汇总 | 固定用户路径 |
 | `dev-cache@official` | 官方包：开发工具缓存与构建产物 | 固定路径与输入根内项目 |
 | `dev-dependencies@official` | 官方包：Node.js 依赖与 Python 虚拟环境 | 输入根内项目 |
-| `cleanup@official` | 官方包：CoreDevice 安装缓存与 dev-cache 并集 | 子规则决定 |
+| `cleanup@official` | 官方包：macOS 应用缓存、日志、CoreDevice 安装缓存与 dev-cache 并集 | 子规则决定 |
 
 文件类型按扩展名判断，`findo rule list` 按来源展示规则与路径，`findo rule sources` 仅列 URL 订阅信息。官方包默认信任并在安装/升级时自动刷新，详见[规则包管理](rule-packages.md)。
 

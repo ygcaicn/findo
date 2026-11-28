@@ -16,17 +16,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def archive(path, version="0.8.0", binary_mode=0o755):
     with tarfile.open(path, "w:gz") as output:
-        for name in ("findo", "official.yaml", "LICENSE", "README.md", "README.en.md", "CHANGELOG.md"):
+        for name in ("findo", "official.yaml", "macos-caches.yaml", "LICENSE", "README.md", "README.en.md", "CHANGELOG.md"):
             if name == "findo":
                 data = (f"#!/bin/sh\n" +
                         'if [ "$1" = rule ]; then\n' +
                         '  [ "$2" = update ] && [ "$3" = official ] && [ "$4" = --file ] && [ -f "$5" ] || exit 1\n' +
+                        '  [ -f "$(dirname "$5")/macos-caches.yaml" ] || exit 1\n' +
                         "  printf '%s\\n' \"$2 $3\" >> \"$FIXTURE_RULE_LOG\"\n" +
                         '  [ "${FIXTURE_RULE_FAIL:-0}" = 0 ]\n' +
                         '  exit $?\nfi\n' +
                         f"printf 'findo {version}\\n'\n").encode()
-            elif name == "official.yaml":
-                data = (ROOT / "rules/official.yaml").read_bytes()
+            elif name in ("official.yaml", "macos-caches.yaml"):
+                data = (ROOT / "rules" / name).read_bytes()
             else:
                 data = name.encode()
             member = tarfile.TarInfo(name)
@@ -120,6 +121,7 @@ shutil.copyfile(source, args[args.index("--output") + 1])
         self.assertEqual((self.root / "rules.log").read_text().strip(),
                          "update official")
         self.assertIn('pkgshare.install "official.yaml"', (self.assets / "findo.rb").read_text())
+        self.assertIn('pkgshare.install "macos-caches.yaml"', (self.assets / "findo.rb").read_text())
         self.assertIn('def post_install', (self.assets / "findo.rb").read_text())
 
     def test_rule_seed_failure_preserves_working_binary_and_reports_retry(self):

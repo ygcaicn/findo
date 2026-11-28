@@ -25,13 +25,20 @@ func officialFixtureData(t *testing.T) []byte {
 	}
 	return data
 }
-func officialFixtureClient(data []byte, offline bool) *http.Client {
+func officialFixtureClient(t *testing.T, data []byte, offline bool) *http.Client {
 	return &http.Client{Transport: ruleFixtureTransport(func(request *http.Request) (*http.Response, error) {
-		if request.URL.String() != officialRulePackURL {
+		if request.URL.String() != officialRulePackURL && request.URL.String() != macosRulePackURL {
 			return nil, fmt.Errorf("unexpected source %s", request.URL)
 		}
 		if offline {
 			return nil, fmt.Errorf("offline")
+		}
+		if request.URL.String() == macosRulePackURL {
+			parentData, err := os.ReadFile(filepath.Join(filepath.Dir(officialRulePackFixture(t)), "macos-caches.yaml"))
+			if err != nil {
+				return nil, err
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(parentData)), Header: http.Header{}}, nil
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(data)), Header: http.Header{}}, nil
 	})}
@@ -42,7 +49,7 @@ func TestOfficialRulesAreTrustedWithoutPrompt(t *testing.T) {
 	for _, arguments := range [][]string{{"update"}, {"update", "official"}, {"update", officialRulePackURL}, {"add", officialRulePackURL}, {"add", officialRulePackURL, "--file", officialRulePackFixture(t)}} {
 		t.Run(strings.Join(arguments[:1], " ")+fmt.Sprint(len(arguments)), func(t *testing.T) {
 			store := ruleStoreFixture(t)
-			store.client = officialFixtureClient(officialFixtureData(t), false)
+			store.client = officialFixtureClient(t, officialFixtureData(t), false)
 			store.input = strings.NewReader("n\n")
 			var output bytes.Buffer
 			if err := store.runCommand(context.Background(), arguments, &output); err != nil {
@@ -52,7 +59,7 @@ func TestOfficialRulesAreTrustedWithoutPrompt(t *testing.T) {
 				t.Fatal("official source displayed trust disclosure", output.String())
 			}
 			registry, err := store.readRegistry()
-			if err != nil || len(registry.Sources) != 1 || !registry.Sources[0].Trusted {
+			if err != nil || len(registry.Sources) != 2 || !ruleSourceFixture(t, registry, "official").Trusted {
 				t.Fatal(registry, err)
 			}
 		})
@@ -67,6 +74,7 @@ func TestOfficialNamespaceCannotGrantTrustToOtherURLs(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			store := ruleStoreFixture(t)
 			store.input = strings.NewReader("n\n")
+			store.client = officialFixtureClient(t, officialFixtureData(t), false)
 			data := bytes.ReplaceAll(officialFixtureData(t), []byte(officialRulePackURL), []byte(test.updateURL))
 			path := filepath.Join(t.TempDir(), "official.yaml")
 			if err := os.WriteFile(path, data, 0600); err != nil {
@@ -105,8 +113,8 @@ func TestInstallerRefreshesOfficialWithOfflineFallback(t *testing.T) {
 				t.Fatal("cached 1.0.0 no longer works offline", err)
 			}
 			// A newer online release must win over the installer's seed.
-			online := bytes.Replace(seed, []byte("version: 1.0.1\n"), []byte("version: 1.0.2\n"), 1)
-			store.client = officialFixtureClient(online, offline)
+			online := bytes.Replace(seed, []byte("version: 1.1.2\n"), []byte("version: 1.2.0\n"), 1)
+			store.client = officialFixtureClient(t, online, offline)
 			store.input = strings.NewReader("n\n")
 			var output bytes.Buffer
 			if err := store.runCommand(context.Background(), []string{"update", "official", "--file", officialRulePackFixture(t)}, &output); err != nil {
@@ -116,11 +124,11 @@ func TestInstallerRefreshesOfficialWithOfflineFallback(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := "1.0.2"
+			want := "1.2.0"
 			if offline {
-				want = "1.0.1"
+				want = "1.1.2"
 			}
-			if registry.Sources[0].Current.Version != want || len(registry.Sources[0].History) != 2 {
+			if ruleSourceFixture(t, registry, "official").Current.Version != want || len(ruleSourceFixture(t, registry, "official").History) != 2 {
 				t.Fatal(registry)
 			}
 			configuration, err := loadConfiguration(nil)
@@ -147,45 +155,82 @@ func TestInstallerRefreshesOfficialWithOfflineFallback(t *testing.T) {
 }
 func TestInstallerKeepsNewerCachedAndPinnedOfficialRules(t *testing.T) {
 	store := ruleStoreFixture(t)
-	newest := bytes.Replace(officialFixtureData(t), []byte("version: 1.0.1\n"), []byte("version: 1.0.2\n"), 1)
-	store.client = officialFixtureClient(newest, false)
+	newest := bytes.Replace(officialFixtureData(t), []byte("version: 1.1.2\n"), []byte("version: 1.2.0\n"), 1)
+	store.client = officialFixtureClient(t, newest, false)
 	if err := store.runCommand(context.Background(), []string{"update", "official"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	store.client = officialFixtureClient(nil, true)
+	store.client = officialFixtureClient(t, nil, true)
 	if err := store.runCommand(context.Background(), []string{"update", "official", "--file", officialRulePackFixture(t)}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	registry, err := store.readRegistry()
-	if err != nil || registry.Sources[0].Current.Version != "1.0.2" {
+	if err != nil || ruleSourceFixture(t, registry, "official").Current.Version != "1.2.0" {
 		t.Fatal(registry, err)
 	}
-	if err := store.runCommand(context.Background(), []string{"rollback", "official", "1.0.2"}, io.Discard); err != nil {
+	if err := store.runCommand(context.Background(), []string{"rollback", "official", "1.2.0"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.runCommand(context.Background(), []string{"update", "official", "--file", officialRulePackFixture(t)}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	registry, err = store.readRegistry()
-	if err != nil || !registry.Sources[0].Pinned || registry.Sources[0].Current.Version != "1.0.2" {
+	if err != nil || !ruleSourceFixture(t, registry, "official").Pinned || ruleSourceFixture(t, registry, "official").Current.Version != "1.2.0" {
 		t.Fatal(registry, err)
 	}
 }
 
 func TestOfficialInstallerInitializesOfflineWithoutTrustPrompt(t *testing.T) {
 	store := ruleStoreFixture(t)
-	store.client = officialFixtureClient(nil, true)
+	store.client = officialFixtureClient(t, nil, true)
 	store.input = strings.NewReader("n\n")
 	var output bytes.Buffer
 	if err := store.runCommand(context.Background(), []string{"update", "official", "--file", officialRulePackFixture(t)}, &output); err != nil {
 		t.Fatal(err)
 	}
 	registry, err := store.readRegistry()
-	if err != nil || len(registry.Sources) != 1 || !registry.Sources[0].Trusted || registry.Sources[0].Current.Version != "1.0.1" {
+	if err != nil || len(registry.Sources) != 2 || !ruleSourceFixture(t, registry, "official").Trusted || ruleSourceFixture(t, registry, "official").Current.Version != "1.1.2" {
 		t.Fatal(registry, err)
 	}
 	if strings.Contains(output.String(), "[y/N]") {
 		t.Fatal(output.String())
+	}
+	if !ruleSourceFixture(t, registry, "macos").Trusted {
+		t.Fatal("official macOS dependency was not trusted")
+	}
+}
+
+func TestOfficialBundledDependencyKeepsNewestAndPinnedVersions(t *testing.T) {
+	for _, pinned := range []bool{false, true} {
+		t.Run(fmt.Sprint(pinned), func(t *testing.T) {
+			store := ruleStoreFixture(t)
+			data, err := os.ReadFile(filepath.Join(filepath.Dir(officialRulePackFixture(t)), "macos-caches.yaml"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			newer := bytes.Replace(data, []byte("version: 0.3.1\n"), []byte("version: 0.4.0\n"), 1)
+			registry := rulePackRegistry{Version: 1}
+			if _, err := store.stage(&registry, macosRulePackURL, newer, "macos"); err != nil {
+				t.Fatal(err)
+			}
+			registry.Sources[0].Trusted = true
+			registry.Sources[0].Pinned = pinned
+			if err := store.saveRegistry(registry); err != nil {
+				t.Fatal(err)
+			}
+			store.client = officialFixtureClient(t, nil, true)
+			if err := store.runCommand(context.Background(), []string{"update", "official", "--file", officialRulePackFixture(t)}, io.Discard); err != nil {
+				t.Fatal(err)
+			}
+			registry, err = store.readRegistry()
+			if err != nil {
+				t.Fatal(err)
+			}
+			source := ruleSourceFixture(t, registry, "macos")
+			if source.Current.Version != "0.4.0" || source.Pinned != pinned {
+				t.Fatal("bundled parent replaced newer/pinned version", source)
+			}
+		})
 	}
 }
 func TestOfficialDefaultTrustDoesNotCoverExternalParents(t *testing.T) {
@@ -199,7 +244,8 @@ func TestOfficialDefaultTrustDoesNotCoverExternalParents(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(parent)), Header: http.Header{}}, nil
 	})}
 	path := filepath.Join(t.TempDir(), "official.yaml")
-	data := append([]byte(fmt.Sprintf("extends: [%q]\n", parentURL)), officialFixtureData(t)...)
+	data := bytes.Replace(officialFixtureData(t), []byte(macosRulePackURL), []byte(parentURL), 1)
+	data = bytes.Replace(data, []byte("rule:macos-caches or "), nil, 1)
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}

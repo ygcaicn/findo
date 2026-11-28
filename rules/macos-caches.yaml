@@ -1,0 +1,936 @@
+schema_version: 1
+namespace: macos
+version: 0.3.1
+description:
+  zh-CN: macOS 应用缓存、日志与开发缓存的清理候选
+  zh-TW: macOS 應用程式快取、日誌與開發快取的清理候選
+  en: Cleanup candidates for macOS app caches, logs and developer caches
+update_url: https://raw.githubusercontent.com/ygcaicn/findo/main/rules/macos-caches.yaml
+min_findo_version: 0.11.0
+
+config:
+  version: 1
+  rules:
+    chrome-cache:
+      name: Chrome 缓存
+      description:
+        zh-CN: Chrome 浏览器的磁盘缓存。
+        en: Chrome disk cache.
+      roots:
+        paths:
+          - "~/Library/Caches/Google/Chrome"
+      aggregate:
+        id: "{root.path}"
+        name: "Chrome 缓存"
+      priority: 200
+      category: cache.browser
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧭"
+        badges: [rebuildable]
+        secondary: "Chrome"
+        tip: "浏览器缓存；退出浏览器后清理更彻底，重新访问网站会重建"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    safari-cache:
+      name: Safari 缓存
+      description:
+        zh-CN: Safari 的网页缓存。
+        en: Safari web cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.apple.Safari"
+      aggregate:
+        id: "{root.path}"
+        name: "Safari 缓存"
+      priority: 200
+      category: cache.browser
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧭"
+        badges: [rebuildable]
+        secondary: "Safari"
+        tip: "浏览器缓存；退出 Safari 后清理更彻底，重新访问网站会重建"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    firefox-cache:
+      name: Firefox 缓存
+      description:
+        zh-CN: Firefox 的磁盘缓存。
+        en: Firefox disk cache.
+      roots:
+        paths:
+          - "~/Library/Caches/Firefox"
+      aggregate:
+        id: "{root.path}"
+        name: "Firefox 缓存"
+      priority: 200
+      category: cache.browser
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧭"
+        badges: [rebuildable]
+        secondary: "Firefox"
+        tip: "浏览器缓存；退出浏览器后清理更彻底，重新访问网站会重建"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    edge-cache:
+      name: Edge 缓存
+      description:
+        zh-CN: Microsoft Edge 的磁盘缓存。
+        en: Microsoft Edge disk cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.microsoft.edgemac"
+      aggregate:
+        id: "{root.path}"
+        name: "Edge 缓存"
+      priority: 200
+      category: cache.browser
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧭"
+        badges: [rebuildable]
+        secondary: "Edge"
+        tip: "浏览器缓存；退出浏览器后清理更彻底，重新访问网站会重建"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    brave-cache:
+      name: Brave 缓存
+      description:
+        zh-CN: Brave 浏览器的磁盘缓存。
+        en: Brave browser disk cache.
+      roots:
+        paths:
+          - "~/Library/Caches/BraveSoftware/Brave-Browser"
+      aggregate:
+        id: "{root.path}"
+        name: "Brave 缓存"
+      priority: 200
+      category: cache.browser
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧭"
+        badges: [rebuildable]
+        secondary: "Brave"
+        tip: "浏览器缓存；退出浏览器后清理更彻底，重新访问网站会重建"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    arc-cache:
+      name: Arc 缓存
+      description:
+        zh-CN: Arc 浏览器的缓存目录。
+        en: Arc browser cache.
+      roots:
+        paths:
+          - "~/Library/Caches/company.thebrowser.Browser"
+      aggregate:
+        id: "{root.path}"
+        name: "Arc 缓存"
+      priority: 200
+      category: cache.browser
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧭"
+        badges: [rebuildable]
+        secondary: "Arc"
+        tip: "浏览器缓存；退出浏览器后清理更彻底，重新访问网站会重建"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    vivaldi-cache:
+      name: Vivaldi 缓存
+      description:
+        zh-CN: Vivaldi 浏览器的磁盘缓存。
+        en: Vivaldi browser disk cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.vivaldi.Vivaldi"
+      aggregate:
+        id: "{root.path}"
+        name: "Vivaldi 缓存"
+      priority: 200
+      category: cache.browser
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧭"
+        badges: [rebuildable]
+        secondary: "Vivaldi"
+        tip: "浏览器缓存；退出浏览器后清理更彻底，重新访问网站会重建"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    opera-cache:
+      name: Opera 缓存
+      description:
+        zh-CN: Opera 浏览器的磁盘缓存。
+        en: Opera browser disk cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.operasoftware.Opera"
+      aggregate:
+        id: "{root.path}"
+        name: "Opera 缓存"
+      priority: 200
+      category: cache.browser
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧭"
+        badges: [rebuildable]
+        secondary: "Opera"
+        tip: "浏览器缓存；退出浏览器后清理更彻底，重新访问网站会重建"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    wechat-cache:
+      name: 微信缓存
+      description:
+        zh-CN: 微信的媒体与文件缓存。
+        en: WeChat media and file cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.tencent.xinWeChat"
+      aggregate:
+        id: "{root.path}"
+        name: "微信缓存"
+      priority: 200
+      category: cache.messaging
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💬"
+        badges: [rebuildable]
+        secondary: "微信"
+        tip: "应用缓存；聊天记录与登录状态不在此缓存目录内"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    qq-cache:
+      name: QQ 缓存
+      description:
+        zh-CN: QQ 的缓存目录。
+        en: QQ cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.tencent.qq"
+      aggregate:
+        id: "{root.path}"
+        name: "QQ 缓存"
+      priority: 200
+      category: cache.messaging
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💬"
+        badges: [rebuildable]
+        secondary: "QQ"
+        tip: "应用缓存；聊天记录与登录状态不在此缓存目录内"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    telegram-cache:
+      name: Telegram 缓存
+      description:
+        zh-CN: Telegram 的媒体缓存。
+        en: Telegram media cache.
+      roots:
+        paths:
+          - "~/Library/Caches/ru.keepcoder.Telegram"
+      aggregate:
+        id: "{root.path}"
+        name: "Telegram 缓存"
+      priority: 200
+      category: cache.messaging
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💬"
+        badges: [rebuildable]
+        secondary: "Telegram"
+        tip: "应用缓存；聊天记录与登录状态不在此缓存目录内"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    whatsapp-cache:
+      name: WhatsApp 缓存
+      description:
+        zh-CN: WhatsApp 的媒体与文件缓存。
+        en: WhatsApp media and file cache.
+      roots:
+        paths:
+          - "~/Library/Caches/net.whatsapp.WhatsApp"
+      aggregate:
+        id: "{root.path}"
+        name: "WhatsApp 缓存"
+      priority: 200
+      category: cache.messaging
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💬"
+        badges: [rebuildable]
+        secondary: "WhatsApp"
+        tip: "应用缓存；聊天记录与登录状态不在此缓存目录内"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    teams-cache:
+      name: Microsoft Teams 缓存
+      description:
+        zh-CN: Teams 的缓存目录。
+        en: Microsoft Teams cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.microsoft.teams2"
+      aggregate:
+        id: "{root.path}"
+        name: "Microsoft Teams 缓存"
+      priority: 200
+      category: cache.messaging
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💬"
+        badges: [rebuildable]
+        secondary: "Teams"
+        tip: "应用缓存；聊天记录与登录状态不在此缓存目录内"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    zoom-cache:
+      name: Zoom 缓存
+      description:
+        zh-CN: Zoom 客户端缓存。
+        en: Zoom client cache.
+      roots:
+        paths:
+          - "~/Library/Caches/us.zoom.xos"
+      aggregate:
+        id: "{root.path}"
+        name: "Zoom 缓存"
+      priority: 200
+      category: cache.messaging
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💬"
+        badges: [rebuildable]
+        secondary: "Zoom"
+        tip: "应用缓存；聊天记录与登录状态不在此缓存目录内"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    tencent-meeting-cache:
+      name: 腾讯会议缓存
+      description:
+        zh-CN: 腾讯会议的缓存目录。
+        en: Tencent Meeting cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.tencent.meeting"
+      aggregate:
+        id: "{root.path}"
+        name: "腾讯会议缓存"
+      priority: 200
+      category: cache.messaging
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💬"
+        badges: [rebuildable]
+        secondary: "腾讯会议"
+        tip: "应用缓存；聊天记录与登录状态不在此缓存目录内"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    feishu-cache:
+      name: 飞书缓存
+      description:
+        zh-CN: 飞书的缓存目录。
+        en: Feishu cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.feishu.*"
+      aggregate:
+        id: "{root.path}"
+        name: "飞书缓存"
+      priority: 200
+      category: cache.messaging
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💬"
+        badges: [rebuildable]
+        secondary: "飞书"
+        tip: "应用缓存；聊天记录与登录状态不在此缓存目录内"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    dingtalk-cache:
+      name: 钉钉缓存
+      description:
+        zh-CN: 钉钉的缓存目录。
+        en: DingTalk cache.
+      roots:
+        paths:
+          - "~/Library/Caches/dd.work.exclusive4aliding"
+      aggregate:
+        id: "{root.path}"
+        name: "钉钉缓存"
+      priority: 200
+      category: cache.messaging
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💬"
+        badges: [rebuildable]
+        secondary: "钉钉"
+        tip: "应用缓存；聊天记录与登录状态不在此缓存目录内"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    vscode-cache:
+      name: VS Code 缓存
+      description:
+        zh-CN: Visual Studio Code 的系统缓存。
+        en: Visual Studio Code system cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.microsoft.VSCode"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.editor
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧩"
+        badges: [rebuildable]
+        name: "VS Code 缓存"
+        secondary: "VS Code"
+        tip: "编辑器缓存；重新打开项目会重建，扩展与设置不在此目录"
+    cursor-cache:
+      name: Cursor 缓存
+      description:
+        zh-CN: Cursor 编辑器的缓存。
+        en: Cursor editor cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.todesktop.230313mzl4w4u92"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.editor
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧩"
+        badges: [rebuildable]
+        name: "Cursor 缓存"
+        secondary: "Cursor"
+        tip: "编辑器缓存；重新打开项目会重建，扩展与设置不在此目录"
+    jetbrains-cache:
+      name: JetBrains 缓存
+      description:
+        zh-CN: IntelliJ IDEA、PyCharm、WebStorm 等 IDE 的缓存。
+        en: Caches of JetBrains IDEs.
+      roots:
+        paths:
+          - "~/Library/Caches/JetBrains"
+      aggregate:
+        id: "{root.path}"
+        name: "JetBrains 缓存"
+      priority: 200
+      category: cache.editor
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧩"
+        badges: [rebuildable]
+        secondary: "JetBrains"
+        tip: "IDE 缓存；重新打开项目会重建索引，项目文件与设置不在此目录"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    sublime-cache:
+      name: Sublime Text 缓存
+      description:
+        zh-CN: Sublime Text 的缓存目录。
+        en: Sublime Text cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.sublimetext.*"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.editor
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧩"
+        badges: [rebuildable]
+        name: "Sublime Text 缓存"
+        secondary: "Sublime Text"
+        tip: "编辑器缓存；重新打开项目会重建，扩展与设置不在此目录"
+    zed-cache:
+      name: Zed 缓存
+      description:
+        zh-CN: Zed 编辑器的缓存目录。
+        en: Zed editor cache.
+      roots:
+        paths:
+          - "~/Library/Caches/Zed"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.editor
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🧩"
+        badges: [rebuildable]
+        name: "Zed 缓存"
+        secondary: "Zed"
+        tip: "编辑器缓存；重新打开项目会重建，扩展与设置不在此目录"
+    claude-cache:
+      name: Claude 桌面缓存
+      description:
+        zh-CN: Claude 桌面应用的缓存。
+        en: Claude desktop app cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.anthropic.claudefordesktop"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.ai
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🤖"
+        badges: [rebuildable]
+        name: "Claude 桌面缓存"
+        secondary: "Claude"
+        tip: "应用缓存；本地模型文件不在此目录"
+    chatgpt-cache:
+      name: ChatGPT 缓存
+      description:
+        zh-CN: ChatGPT 桌面应用的缓存。
+        en: ChatGPT desktop app cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.openai.chat"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.ai
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🤖"
+        badges: [rebuildable]
+        name: "ChatGPT 缓存"
+        secondary: "ChatGPT"
+        tip: "应用缓存；本地模型文件不在此目录"
+    lmstudio-cache:
+      name: LM Studio 缓存
+      description:
+        zh-CN: LM Studio 的应用缓存。
+        en: LM Studio app cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.lmstudio.lmstudio"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.ai
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🤖"
+        badges: [rebuildable]
+        name: "LM Studio 缓存"
+        secondary: "LM Studio"
+        tip: "应用缓存；模型文件默认保存在 ~/.lmstudio，不在此目录"
+    word-cache:
+      name: Word 缓存
+      description:
+        zh-CN: Microsoft Word 的缓存目录。
+        en: Microsoft Word cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.microsoft.Word"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.office
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "📄"
+        badges: [rebuildable]
+        name: "Word 缓存"
+        secondary: "Word"
+        tip: "Office 缓存；文档本身保存在原位置"
+    excel-cache:
+      name: Excel 缓存
+      description:
+        zh-CN: Microsoft Excel 的缓存目录。
+        en: Microsoft Excel cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.microsoft.Excel"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.office
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "📄"
+        badges: [rebuildable]
+        name: "Excel 缓存"
+        secondary: "Excel"
+        tip: "Office 缓存；文档本身保存在原位置"
+    powerpoint-cache:
+      name: PowerPoint 缓存
+      description:
+        zh-CN: Microsoft PowerPoint 的缓存目录。
+        en: Microsoft PowerPoint cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.microsoft.Powerpoint"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.office
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "📄"
+        badges: [rebuildable]
+        name: "PowerPoint 缓存"
+        secondary: "PowerPoint"
+        tip: "Office 缓存；文档本身保存在原位置"
+    wps-cache:
+      name: WPS Office 缓存
+      description:
+        zh-CN: WPS Office 的缓存目录。
+        en: WPS Office cache.
+      roots:
+        paths:
+          - "~/Library/Caches/com.kingsoft.wpsoffice.mac"
+      query: "type:d maxdepth:0"
+      priority: 200
+      category: cache.office
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "📄"
+        badges: [rebuildable]
+        name: "WPS Office 缓存"
+        secondary: "WPS Office"
+        tip: "Office 缓存；文档本身保存在原位置"
+    homebrew-cache:
+      name: Homebrew 下载缓存
+      description:
+        zh-CN: Homebrew 已下载的安装包。
+        en: Packages downloaded by Homebrew.
+      roots:
+        paths:
+          - "~/Library/Caches/Homebrew/downloads"
+      aggregate:
+        id: "{root.path}"
+        name: "Homebrew 下载缓存"
+      priority: 200
+      category: cache.packages
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "📦"
+        badges: [rebuildable]
+        secondary: "Homebrew"
+        tip: "下载或构建缓存；再次安装或构建会重新下载"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:f mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    bazel-cache:
+      name: Bazel 构建缓存
+      description:
+        zh-CN: Bazel 的本地构建缓存。
+        en: Bazel local build cache.
+      roots:
+        paths:
+          - "~/.cache/bazel"
+      aggregate:
+        id: "{root.path}"
+        name: "Bazel 构建缓存"
+      priority: 200
+      category: cache.packages
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "📦"
+        badges: [rebuildable]
+        secondary: "Bazel"
+        tip: "下载或构建缓存；再次安装或构建会重新下载"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    cargo-registry-cache:
+      name: Cargo 注册表缓存
+      description:
+        zh-CN: Rust Cargo 已下载的 crate 包。
+        en: Crate archives downloaded by Rust Cargo.
+      roots:
+        paths:
+          - "~/.cargo/registry/cache"
+      aggregate:
+        id: "{root.path}"
+        name: "Cargo 注册表缓存"
+      priority: 200
+      category: cache.packages
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "📦"
+        badges: [rebuildable]
+        secondary: "Cargo"
+        tip: "下载或构建缓存；再次安装或构建会重新下载"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    cocoapods-cache:
+      name: CocoaPods 缓存
+      description:
+        zh-CN: CocoaPods 已下载的依赖包。
+        en: Pods downloaded by CocoaPods.
+      roots:
+        paths:
+          - "~/Library/Caches/CocoaPods"
+      aggregate:
+        id: "{root.path}"
+        name: "CocoaPods 缓存"
+      priority: 200
+      category: cache.packages
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "📦"
+        badges: [rebuildable]
+        secondary: "CocoaPods"
+        tip: "下载或构建缓存；再次安装或构建会重新下载"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    app-logs:
+      name: 应用日志
+      description:
+        zh-CN: ~/Library/Logs 下各应用的日志目录。
+        en: Per-app log directories under ~/Library/Logs.
+      roots:
+        paths:
+          - "~/Library/Logs"
+      aggregate:
+        id: "{root.path}"
+        name: "应用日志"
+      priority: 200
+      category: log.app
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "🪵"
+        badges: [rebuildable]
+        secondary: "应用日志"
+        tip: "应用日志；可安全删除，应用会重新创建"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:d mindepth:1 maxdepth:1 !path:*/DiagnosticReports"
+          display:
+            name: "{entry.name}"
+    crash-reports:
+      name: 崩溃报告
+      description:
+        zh-CN: 诊断报告目录中的崩溃与诊断文件。
+        en: Crash and diagnostic files under DiagnosticReports.
+      roots:
+        paths:
+          - "~/Library/Logs/DiagnosticReports"
+      aggregate:
+        id: "{root.path}"
+        name: "崩溃报告"
+      priority: 200
+      category: log.crash
+      labels: [cleanable, rebuildable]
+      display:
+        icon: "💥"
+        badges: [rebuildable]
+        secondary: "崩溃报告"
+        tip: "崩溃报告；诊断信息，可删除"
+      rules:
+        entries:
+          name: 缓存子项
+          query: "type:f mindepth:1 maxdepth:1"
+          display:
+            name: "{entry.name}"
+    browser-caches:
+      name: 浏览器缓存
+      description:
+        zh-CN: Chrome、Safari、Firefox、Edge、Brave、Arc、Vivaldi、Opera 的缓存。
+        en: Caches of Chrome, Safari, Firefox, Edge, Brave, Arc, Vivaldi and Opera.
+      aggregate:
+        id: "browser"
+        name: "浏览器缓存"
+      display:
+        icon: "🧭"
+      rules:
+        chrome: {ref: chrome-cache}
+        safari: {ref: safari-cache}
+        firefox: {ref: firefox-cache}
+        edge: {ref: edge-cache}
+        brave: {ref: brave-cache}
+        arc: {ref: arc-cache}
+        vivaldi: {ref: vivaldi-cache}
+        opera: {ref: opera-cache}
+    messaging-caches:
+      name: 通讯应用缓存
+      description:
+        zh-CN: 微信、QQ、Telegram、WhatsApp、Teams、Zoom、腾讯会议、飞书、钉钉的缓存。
+        en: Caches of WeChat, QQ, Telegram, WhatsApp, Teams, Zoom, Tencent Meeting, Feishu and DingTalk.
+      aggregate:
+        id: "messaging"
+        name: "通讯应用缓存"
+      display:
+        icon: "💬"
+      rules:
+        wechat: {ref: wechat-cache}
+        qq: {ref: qq-cache}
+        telegram: {ref: telegram-cache}
+        whatsapp: {ref: whatsapp-cache}
+        teams: {ref: teams-cache}
+        zoom: {ref: zoom-cache}
+        tencent_meeting: {ref: tencent-meeting-cache}
+        feishu: {ref: feishu-cache}
+        dingtalk: {ref: dingtalk-cache}
+    editor-caches:
+      name: 编辑器缓存
+      description:
+        zh-CN: VS Code、Cursor、JetBrains、Sublime Text、Zed 的缓存。
+        en: Caches of VS Code, Cursor, JetBrains, Sublime Text and Zed.
+      aggregate:
+        id: "editor"
+        name: "编辑器缓存"
+      display:
+        icon: "🧩"
+      rules:
+        vscode: {ref: vscode-cache}
+        cursor: {ref: cursor-cache}
+        jetbrains: {ref: jetbrains-cache}
+        sublime: {ref: sublime-cache}
+        zed: {ref: zed-cache}
+    ai-caches:
+      name: AI 应用缓存
+      description:
+        zh-CN: Claude、ChatGPT、LM Studio 的缓存。
+        en: Caches of Claude, ChatGPT and LM Studio.
+      aggregate:
+        id: "ai"
+        name: "AI 应用缓存"
+      display:
+        icon: "🤖"
+      rules:
+        claude: {ref: claude-cache}
+        chatgpt: {ref: chatgpt-cache}
+        lmstudio: {ref: lmstudio-cache}
+    office-caches:
+      name: Office 缓存
+      description:
+        zh-CN: Microsoft Office 与 WPS Office 的缓存。
+        en: Caches of Microsoft Office and WPS Office.
+      aggregate:
+        id: "office"
+        name: "Office 缓存"
+      display:
+        icon: "📄"
+      rules:
+        word: {ref: word-cache}
+        excel: {ref: excel-cache}
+        powerpoint: {ref: powerpoint-cache}
+        wps: {ref: wps-cache}
+    dev-caches:
+      name: 开发工具下载与构建缓存
+      description:
+        zh-CN: Homebrew、Bazel、Cargo、CocoaPods 的下载与构建缓存。
+        en: Download and build caches of Homebrew, Bazel, Cargo and CocoaPods.
+      aggregate:
+        id: "dev"
+        name: "开发工具下载与构建缓存"
+      display:
+        icon: "📦"
+      rules:
+        homebrew: {ref: homebrew-cache}
+        bazel: {ref: bazel-cache}
+        cargo_registry: {ref: cargo-registry-cache}
+        cocoapods: {ref: cocoapods-cache}
+    logs:
+      name: 日志与崩溃报告
+      description:
+        zh-CN: 应用日志目录与诊断报告文件。
+        en: Application log directories and diagnostic report files.
+      aggregate:
+        id: "logs"
+        name: "日志与崩溃报告"
+      display:
+        icon: "🪵"
+      rules:
+        app_logs: {ref: app-logs}
+        crash_reports: {ref: crash-reports}
+    macos-caches:
+      name: 应用缓存、日志与开发缓存
+      description:
+        zh-CN: 合并浏览器、通讯、编辑器、AI、Office、开发缓存与日志规则。
+        en: Combines browser, messaging, editor, AI, Office, developer cache and log rules.
+      rules:
+        browser_caches: {ref: browser-caches}
+        messaging_caches: {ref: messaging-caches}
+        editor_caches: {ref: editor-caches}
+        ai_caches: {ref: ai-caches}
+        office_caches: {ref: office-caches}
+        dev_caches: {ref: dev-caches}
+        logs: {ref: logs}

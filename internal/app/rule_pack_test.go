@@ -28,6 +28,7 @@ func installOfficialRulesFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	store.client = officialFixtureClient(t, nil, true)
 	if err := store.runCommand(context.Background(), []string{"add", officialRulePackURL, "--file", officialRulePackFixture(t), "--if-missing"}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +195,7 @@ func TestRulePackOfficialSeedIsIdempotentAndCoreWorksWithoutPacks(t *testing.T) 
 	}
 	installOfficialRulesFixture(t)
 	listing = runRuleFixture(t, store, "list")
-	if !strings.Contains(listing, "official · 1.0.1") || !strings.Contains(listing, "coredevice-deltas") {
+	if !strings.Contains(listing, "official · 1.1.2") || !strings.Contains(listing, "coredevice-deltas") {
 		t.Fatal(listing)
 	}
 	original, _ := os.ReadFile(store.registryPath())
@@ -392,7 +393,7 @@ func TestLocalRuleInheritanceAndNamespaces(t *testing.T) {
 		t.Fatal("local inheritance cycle not detected", err)
 	}
 	// A local package envelope can be previewed without subscribing or downloading.
-	if _, err := loadConfigurationWithPacks([]string{officialRulePackFixture(t)}, store, rulePackRegistry{Version: 1}); err != nil {
+	if _, err := loadConfigurationWithPacks([]string{filepath.Join(filepath.Dir(officialRulePackFixture(t)), "macos-caches.yaml")}, store, rulePackRegistry{Version: 1}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -465,7 +466,7 @@ func TestRulesDirectoryLoadsAndSourcesOnlyListsURLs(t *testing.T) {
 	}
 	installOfficialRulesFixture(t)
 	sources := runRuleFixture(t, store, "sources")
-	if !strings.Contains(sources, officialRulePackURL) || !strings.Contains(sources, "1.0.1") || strings.Contains(sources, "coredevice-deltas") || strings.Contains(sources, first) {
+	if !strings.Contains(sources, officialRulePackURL) || !strings.Contains(sources, "1.1.2") || strings.Contains(sources, "coredevice-deltas") || strings.Contains(sources, first) {
 		t.Fatal(sources)
 	}
 	// Editing a local file is visible on the next load without an install or update.
@@ -547,7 +548,7 @@ func TestRuleDescriptionsUseSimpleLanguageMaps(t *testing.T) {
 	if !strings.Contains(english, "Cleanup rules for macOS") || !strings.Contains(english, "Device installation delta caches grouped by app") {
 		t.Fatal(english)
 	}
-	if !strings.Contains(traditional, "應用程式安裝快取") || !strings.Contains(traditional, "按應用程式彙總") {
+	if !strings.Contains(traditional, "應用程式快取、日誌") || !strings.Contains(traditional, "按應用程式彙總") {
 		t.Fatal(traditional)
 	}
 	var description ruleDescription
@@ -557,4 +558,15 @@ func TestRuleDescriptionsUseSimpleLanguageMaps(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"en":42}`), &description); err == nil {
 		t.Fatal("invalid translation accepted")
 	}
+}
+
+func ruleSourceFixture(t *testing.T, registry rulePackRegistry, id string) rulePackSource {
+	t.Helper()
+	for _, source := range registry.Sources {
+		if source.ID == id {
+			return source
+		}
+	}
+	t.Fatalf("missing rule source %s", id)
+	return rulePackSource{}
 }

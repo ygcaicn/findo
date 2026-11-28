@@ -35,7 +35,7 @@ rules:
 | --- | --- |
 | `version` | 配置格式版本，当前为 `1` |
 | `namespace` | 可选命名空间；引用完整 ID 形如 `cache.old-files@personal` |
-| `extends` | 可选父配置列表，按规则包加载与信任契约解析 |
+| `extends` | 父配置列表；元素为来源字符串或 `{url?, path?, namespace?}`，url 与 path 可共存，旧 source 继续兼容；path 相对声明文件解析，订阅包必须提供 HTTPS URL。省略 namespace 保持原样，`.` 纳入当前 namespace，其他合法名称覆盖 namespace；同名规则需显式 override |
 | `rules` | ID 到规则节点的映射 |
 | `classifiers` | 识别条件、标签、类别、项目与展示元数据 |
 | `badges` | 展示标记定义；标记与语义标签相互独立 |

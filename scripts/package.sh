@@ -23,5 +23,6 @@ codesign --force --sign - "$staging/findo"
 [ "$("$staging/findo" --version)" = "findo $version" ]
 cp LICENSE README.md README.en.md CHANGELOG.md "$staging/"
 cp rules/official.yaml "$staging/official.yaml"
-COPYFILE_DISABLE=1 tar -czf "dist/findo_darwin_$architecture.tar.gz" -C "$staging" findo official.yaml LICENSE README.md README.en.md CHANGELOG.md
+cp rules/macos-caches.yaml "$staging/macos-caches.yaml"
+COPYFILE_DISABLE=1 tar -czf "dist/findo_darwin_$architecture.tar.gz" -C "$staging" findo official.yaml macos-caches.yaml LICENSE README.md README.en.md CHANGELOG.md
 printf 'Created dist/findo_darwin_%s.tar.gz\n' "$architecture"

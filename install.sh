@@ -62,6 +62,10 @@ main() {
         [ -f "$temporary/official.yaml" ] && [ ! -L "$temporary/official.yaml" ] || fail 'archive does not contain a regular official rule pack'
         has_rule_snapshot=1
     fi
+    if tar -tzf "$temporary/$archive" | LC_ALL=C /usr/bin/grep -Fxq macos-caches.yaml; then
+        tar -xzf "$temporary/$archive" -C "$temporary" macos-caches.yaml
+        [ -f "$temporary/macos-caches.yaml" ] && [ ! -L "$temporary/macos-caches.yaml" ] || fail 'archive does not contain a regular macOS rule pack'
+    fi
     [ -f "$temporary/findo" ] && [ ! -L "$temporary/findo" ] || fail 'archive does not contain a regular findo binary'
     chmod 755 "$temporary/findo"
     installed_version=$("$temporary/findo" --version)

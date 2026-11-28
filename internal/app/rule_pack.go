@@ -19,6 +19,7 @@ import (
 )
 
 const officialRulePackURL = "https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml"
+const macosRulePackURL = "https://raw.githubusercontent.com/ygcaicn/findo/main/rules/macos-caches.yaml"
 const maxRulePackBytes = 2 << 20
 
 var rulePackVersionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
@@ -29,7 +30,7 @@ type rulePack struct {
 	SchemaVersion   int             `json:"schema_version"`
 	ID              string          `json:"namespace"`
 	UpdateURL       string          `json:"update_url"`
-	Extends         []string        `json:"extends,omitempty"`
+	Extends         []ruleExtension `json:"extends,omitempty"`
 	Version         string          `json:"version"`
 	MinFindoVersion string          `json:"min_findo_version"`
 	Config          json.RawMessage `json:"config"`
@@ -153,7 +154,7 @@ func decodeRulePack(data []byte) (rulePack, error) {
 		return pack, fmt.Errorf("a rule pack can extend at most 16 sources")
 	}
 	for _, parent := range pack.Extends {
-		if err := validateRulePackURL(parent); err != nil {
+		if err := validateRulePackURL(parent.remoteURL()); err != nil {
 			return pack, fmt.Errorf("extends: %w", err)
 		}
 	}
@@ -534,9 +535,9 @@ func (store rulePackStore) orderedPacks(registry rulePackRegistry) ([]installedR
 		}
 		states[i] = 1
 		for _, parent := range entries[i].pack.Extends {
-			index, exists := byURL[parent]
+			index, exists := byURL[parent.remoteURL()]
 			if !exists {
-				return fmt.Errorf("%s inherits missing source %s", entries[i].pack.ID, parent)
+				return fmt.Errorf("%s inherits missing source %s", entries[i].pack.ID, parent.remoteURL())
 			}
 			if err := visit(index, depth+1); err != nil {
 				return err
@@ -556,7 +557,7 @@ func (store rulePackStore) orderedPacks(registry rulePackRegistry) ([]installedR
 	}
 	return ordered, nil
 }
-func (store rulePackStore) stageTree(ctx context.Context, registry *rulePackRegistry, sourceURL string, data []byte, expectedID string, visiting, done map[string]bool) (string, error) {
+func (store rulePackStore) stageTree(ctx context.Context, registry *rulePackRegistry, sourceURL string, data []byte, expectedID, seedFile string, visiting, done map[string]bool) (string, error) {
 	if len(visiting) >= 16 || len(done) >= 64 {
 		return "", fmt.Errorf("rule inheritance exceeds limits")
 	}
@@ -572,7 +573,8 @@ func (store rulePackStore) stageTree(ctx context.Context, registry *rulePackRegi
 	}
 	visiting[sourceURL] = true
 	defer delete(visiting, sourceURL)
-	for _, parent := range pack.Extends {
+	for _, extension := range pack.Extends {
+		parent := extension.remoteURL()
 		if visiting[parent] {
 			return "", fmt.Errorf("rule inheritance cycle at %s", parent)
 		}
@@ -589,11 +591,11 @@ func (store rulePackStore) stageTree(ctx context.Context, registry *rulePackRegi
 		if pinned {
 			continue
 		}
-		parentData, err := store.download(ctx, parent)
+		parentData, parentSeed, err := store.inheritedRulePackData(ctx, *registry, extension, seedFile)
 		if err != nil {
 			return "", fmt.Errorf("inherited source %s: %w", parent, err)
 		}
-		if _, err := store.stageTree(ctx, registry, parent, parentData, "", visiting, done); err != nil {
+		if _, err := store.stageTree(ctx, registry, parent, parentData, "", parentSeed, visiting, done); err != nil {
 			return "", err
 		}
 	}

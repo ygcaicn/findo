@@ -71,6 +71,8 @@ func TestInstalledCleanupWithoutExplicitRulesFile(t *testing.T) {
 	writeFixture(t, deltas, ".DS_Store", "metadata")
 	writeFixture(t, home, "Library/Containers/com.apple.CoreDevice.CoreDeviceService/Data/Documents/keep.txt", "user data")
 	packageCache := filepath.Dir(writeFixture(t, home, ".npm/_cacache/content", "package").path)
+	chromeCache := filepath.Dir(writeFixture(t, home, "Library/Caches/Google/Chrome/Default/data", "cache").path)
+	crashReport := writeFixture(t, home, "Library/Logs/DiagnosticReports/app.ips", "report").path
 	writeFixture(t, root, "rust/Cargo.toml", "[package]\nname='example'\n")
 	writeFixture(t, root, "rust/target/debug/artifact", "build")
 	writeFixture(t, root, "node/package.json", `{"name":"example"}`)
@@ -79,11 +81,13 @@ func TestInstalledCleanupWithoutExplicitRulesFile(t *testing.T) {
 	writeFixture(t, root, "source.py", "source")
 	t.Chdir(root)
 
-	want := []string{reflectCache, affineCache, packageCache, filepath.Join(root, "rust/target")}
+	want := []string{reflectCache, affineCache, packageCache, chromeCache, crashReport, filepath.Join(root, "rust/target")}
 	for _, query := range []string{"rule:cleanup", "rule:cleanup label:cleanable"} {
 		_, result := scanQueryOptions(t, "-q", query)
 		assertScanPaths(t, result, want)
 	}
+	_, macosResult := scanQueryOptions(t, "-q", "rule:macos-caches@official")
+	assertScanPaths(t, macosResult, []string{chromeCache, crashReport})
 	_, result := scanQueryOptions(t, "-q", "rule:coredevice-deltas label:cache label:rebuildable")
 	assertScanPaths(t, result, []string{reflectCache, affineCache})
 	_, result = scanQueryOptions(t, "--rules-file", example, "-q", "rule:cleanup-with-dependencies")

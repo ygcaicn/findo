@@ -101,7 +101,7 @@ type badgeSpec struct {
 type configDocument struct {
 	Description ruleDescription           `json:"description,omitempty"`
 	Namespace   string                    `json:"namespace,omitempty"`
-	Extends     []string                  `json:"extends,omitempty"`
+	Extends     []ruleExtension           `json:"extends,omitempty"`
 	Version     int                       `json:"version"`
 	Rules       map[string]appPreset      `json:"rules,omitempty"`
 	Classifiers map[string]classifierSpec `json:"classifiers,omitempty"`
@@ -317,38 +317,20 @@ func loadConfigurationWithPackConsent(paths []string, store rulePackStore, regis
 	if err != nil {
 		return result, err
 	}
-	for _, entry := range installed {
-		source, pack, path := entry.source, entry.pack, entry.path
-		if requireResolverConsent && len(pack.resolvers) > 0 && !source.Current.ResolversTrusted {
-			return result, fmt.Errorf("rule pack %s resolver/hook execution has not been confirmed; reinstall with findo rule add %s", pack.ID, source.URL)
-		}
-		document, extra, err := decodeConfig(pack.Config, filepath.Dir(path))
-		if err != nil {
-			return result, err
-		}
-		if pack.ID == "official" && pack.Version == "1.0.0" {
-			// Cached 1.0.0 packs referenced the former core cleanup groups.
-			for _, legacy := range legacyCleanupRules() {
-				result.Presets = append(result.Presets, legacy)
-				result.RuleOrigins[legacy.ID] = "core"
-			}
-		}
-		document, extra = namespaceConfiguration(document, extra, pack.ID)
-		bindRuleHookOrigins(extra, ruleHookOrigin{Path: path, SHA256: source.Current.SHA256, Namespace: pack.ID, Remote: true})
-		if err := result.mergeDocument(document, extra, source.ID+"@"+pack.Version); err != nil {
-			return result, err
-		}
-		result.Files = append(result.Files, path)
+	packLoader := newRulePackConfigurationLoader(&result, registry, installed, requireResolverConsent)
+	if err := packLoader.loadRoots(installed); err != nil {
+		return result, err
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return result, err
 	}
 	paths = append(defaultRuleFiles(home), paths...)
-	states := map[string]int{}
+	states := map[string]bool{}
+	visiting := map[string]bool{}
 	disabledFiles := map[string]bool{}
-	var loadLocal func(string, int) error
-	loadLocal = func(path string, depth int) error {
+	var loadLocal func(string, int, *ruleExtension, string) error
+	loadLocal = func(path string, depth int, extension *ruleExtension, currentNamespace string) error {
 		if depth > 16 {
 			return fmt.Errorf("local rule inheritance exceeds 16 levels")
 		}
@@ -363,16 +345,9 @@ func loadConfigurationWithPackConsent(paths []string, store rulePackStore, regis
 		if err != nil {
 			return err
 		}
-		if states[identity] == 1 {
+		if visiting[identity] {
 			return fmt.Errorf("local rule inheritance cycle: %s", path)
 		}
-		if states[identity] == 2 {
-			if depth > 0 && disabledFiles[identity] {
-				return fmt.Errorf("inherited local namespace is disabled: %s", path)
-			}
-			return nil
-		}
-		states[identity] = 1
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -380,7 +355,7 @@ func loadConfigurationWithPackConsent(paths []string, store rulePackStore, regis
 		hookDigest := fmt.Sprintf("%x", sha256.Sum256(data))
 		var header map[string]any
 		_ = yaml.Unmarshal(data, &header)
-		var inherited []string
+		var inherited []ruleExtension
 		var packageDescription ruleDescription
 		if _, isPack := header["schema_version"]; isPack {
 			pack, err := decodeRulePack(data)
@@ -406,57 +381,89 @@ func loadConfigurationWithPackConsent(paths []string, store rulePackStore, regis
 		if document.Namespace == "" && filepath.Clean(filepath.Dir(path)) == filepath.Join(filepath.Dir(store.root), "rules.d") {
 			document.Namespace = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		}
-		if document.Namespace != "" {
-			result.KnownNamespaces[document.Namespace] = true
-			if registry.disabled(document.Namespace) {
-				if depth > 0 {
-					return fmt.Errorf("inherited namespace %s is disabled", document.Namespace)
+		originalNamespace := document.Namespace
+		namespace := originalNamespace
+		if extension != nil {
+			namespace = extension.targetNamespace(currentNamespace, originalNamespace)
+		}
+		for _, candidate := range []string{originalNamespace, namespace} {
+			if candidate != "" {
+				if !validPresetName(candidate) || candidate == "core" {
+					return fmt.Errorf("invalid local rule namespace")
 				}
-				_, preview := namespaceConfiguration(document, extra, document.Namespace)
-				result.DisabledLocalRules[path] = preview
-				disabledFiles[identity] = true
-				states[identity] = 2
-				return nil
+				result.KnownNamespaces[candidate] = true
 			}
+		}
+		key := identity + "\x00" + namespace
+		if states[key] {
+			if depth > 0 && disabledFiles[key] {
+				return fmt.Errorf("inherited local namespace is disabled: %s", path)
+			}
+			return nil
+		}
+		visiting[identity] = true
+		defer delete(visiting, identity)
+		if registry.disabled(originalNamespace) || registry.disabled(namespace) {
+			if depth > 0 {
+				return fmt.Errorf("inherited namespace %s is disabled", namespace)
+			}
+			if err := remapConfigurationNamespace(&document, extra, originalNamespace, namespace); err != nil {
+				return err
+			}
+			_, preview := namespaceConfiguration(document, extra, namespace)
+			result.DisabledLocalRules[path] = preview
+			disabledFiles[key], states[key] = true, true
+			return nil
 		}
 		inherited = append(inherited, document.Extends...)
 		for _, parent := range inherited {
-			if strings.HasPrefix(parent, "https://") {
-				found := false
-				for _, source := range registry.Sources {
-					if (source.URL == parent || source.UpdateURL == parent) && registry.disabled(source.ID) {
-						return fmt.Errorf("inherited namespace %s is disabled", source.ID)
+			parentPath, err := parent.resolvePath(path)
+			if err != nil {
+				return err
+			}
+			if parentPath != "" {
+				if _, err := os.Stat(parentPath); err == nil {
+					if err := loadLocal(parentPath, depth+1, &parent, namespace); err != nil {
+						return err
 					}
-					found = found || source.URL == parent || source.UpdateURL == parent
+					continue
+				} else if !os.IsNotExist(err) || parent.remoteURL() == "" {
+					return err
 				}
-				if !found {
-					return fmt.Errorf("inherited URL is not installed; run findo rule add %s", parent)
+			}
+			parentURL := parent.remoteURL()
+			for _, source := range registry.Sources {
+				if (source.URL == parentURL || source.UpdateURL == parentURL) && registry.disabled(source.ID) {
+					return fmt.Errorf("inherited namespace %s is disabled", source.ID)
 				}
-				continue
 			}
-			if !filepath.IsAbs(parent) && !strings.HasPrefix(parent, "~/") {
-				parent = filepath.Join(filepath.Dir(path), parent)
+			entry, found := packLoader.byURL[parentURL]
+			if !found {
+				return fmt.Errorf("inherited URL is not installed; run findo rule add %s", parentURL)
 			}
-			if err := loadLocal(parent, depth+1); err != nil {
+			if err := packLoader.load(entry, parent.targetNamespace(namespace, entry.pack.ID)); err != nil {
 				return err
 			}
 		}
-		if document.Namespace != "" {
-			if !validPresetName(document.Namespace) || document.Namespace == "core" {
-				return fmt.Errorf("invalid local rule namespace")
-			}
-			document, extra = namespaceConfiguration(document, extra, document.Namespace)
+
+		if err := remapConfigurationNamespace(&document, extra, originalNamespace, namespace); err != nil {
+			return err
 		}
-		bindRuleHookOrigins(extra, ruleHookOrigin{Path: path, SHA256: hookDigest, Namespace: document.Namespace})
+		if namespace != "" {
+			document, extra = namespaceConfiguration(document, extra, namespace)
+		}
+		bindRuleHookOrigins(extra, ruleHookOrigin{Path: path, SHA256: hookDigest, Namespace: namespace})
 		if err := result.mergeDocument(document, extra, path); err != nil {
 			return err
 		}
-		result.Files = append(result.Files, path)
-		states[identity] = 2
+		if !containsString(result.Files, path) {
+			result.Files = append(result.Files, path)
+		}
+		states[key] = true
 		return nil
 	}
 	for _, path := range paths {
-		if err := loadLocal(path, 0); err != nil {
+		if err := loadLocal(path, 0, nil, ""); err != nil {
 			return result, err
 		}
 	}

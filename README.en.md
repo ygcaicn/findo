@@ -127,7 +127,7 @@ With a selection, `c` and `d` act on **all selected items, including items hidde
 
 ## Rule packages
 
-Core file and project rules ship with findo. App rules update independently through versioned YAML packages with a namespace, update URL, and optional inherited sources. The fixed official source is trusted by default and refreshed when installing or updating findo. Third-party sources require a trust confirmation, defaulting to no.
+Core file and project rules ship with findo. App rules update independently through versioned YAML packages with a namespace, update URL, and optional inherited sources. The official pack inherits [macOS app caches and logs](rules/macos-caches.yaml); `cleanup` combines them with installation caches and development build output. Both fixed official sources are trusted by default and refreshed when installing or updating findo. Third-party sources require a trust confirmation, defaulting to no.
 
 ```sh
 findo rule list

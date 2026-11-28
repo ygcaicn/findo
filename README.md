@@ -145,14 +145,14 @@ findo ~/Program --index-root -q 'rule:venv'
 | `package-cache` | npm、pnpm、Yarn、pip、uv、Gradle 共享下载缓存 |
 | `coredevice-deltas@official` | 官方包：CoreDevice 设备安装差分缓存，按 app 目录汇总 |
 | `dev-cache@official` / `dev-dependencies@official` | 官方包：开发缓存与构建产物 / 项目依赖与虚拟环境 |
-| `cleanup@official` | 官方包：安装缓存与开发缓存、构建产物的并集 |
+| `cleanup@official` | 官方包：应用缓存、日志、安装缓存与开发构建产物的并集 |
 | `wework@official` | 官方包：企业微信的固定缓存来源 |
 
 `findo rule list` 查看完整规则。可以用 `label:cache/build/environment` 细分 Python 等资源。固定来源规则使用自己的路径；普通规则相对于输入目录查找，详见[规则说明](docs/rules.md)。
 
 默认读取 `~/.config/findo/rules.yaml`，也可重复传入 `--rules-file` 加载配置。规则可嵌套，resolver 可通过 JSON 协议发现动态来源。参考[完整配置示例](examples/findo-rules.yaml)与[macOS 缓存 resolver](examples/macos-cache-resolver.py)。
 
-[官方清理规则包](rules/official.yaml)默认信任，安装或升级程序时自动安装、刷新；规则也可独立更新，无需升级程序：
+[官方清理规则包](rules/official.yaml)通过 `extends` 包含 [macOS 应用缓存与日志](rules/macos-caches.yaml)，`cleanup` 统一查询两包候选项。两个固定官方来源默认信任，安装或升级程序时自动安装、刷新；规则也可独立更新，无需升级程序：
 
 ```sh
 findo rule list                   # 按来源展示规则

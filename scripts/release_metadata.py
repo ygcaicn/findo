@@ -22,7 +22,7 @@ def generate(directory: Path, repository: str, tag: str) -> None:
         with tarfile.open(archive, "r:gz") as contents:
             members = contents.getmembers()
             names = [member.name for member in members]
-            required = {"findo", "official.yaml", "LICENSE", "README.md", "README.en.md", "CHANGELOG.md"}
+            required = {"findo", "official.yaml", "macos-caches.yaml", "LICENSE", "README.md", "README.en.md", "CHANGELOG.md"}
             if set(names) != required or len(names) != len(required):
                 raise ValueError(f"{name}: unexpected archive contents")
             if any(not member.isfile() for member in members):
@@ -60,6 +60,7 @@ class Findo < Formula
   def install
     bin.install "findo"
     pkgshare.install "official.yaml"
+    pkgshare.install "macos-caches.yaml"
   end
 
   def post_install

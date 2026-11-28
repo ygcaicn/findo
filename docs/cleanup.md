@@ -1,6 +1,6 @@
 # 清理规则集
 
-官方规则包提供 `cleanup`、`coredevice-deltas`、`dev-cache` 与 `dev-dependencies`。安装或升级程序时会自动准备官方包，默认信任，无需确认；日常可用 `findo rule update official` 独立更新。核心保留这些组合所复用的通用项目识别规则。详见[规则包管理](rule-packages.md)。
+官方规则包提供 `cleanup`、`coredevice-deltas`、`dev-cache` 与 `dev-dependencies`，并通过 `extends` 自动安装 `macos` 应用缓存与日志规则包。安装或升级程序时会自动准备官方包，默认信任，无需确认；日常可用 `findo rule update official` 独立更新。核心保留这些组合所复用的通用项目识别规则。详见[规则包管理](rule-packages.md)。
 
 ```sh
 # 手动刷新或补装官方包（安装器已自动完成）
@@ -30,7 +30,7 @@ findo ~/Program -q 'rule:cleanup' --explain
 | `coredevice-deltas@official` | CoreDevice 的 `AppInstallationBinaryDeltas` 下每个 app 的目录 | 后续设备安装可能重新生成差分缓存；应在当前安装结束后清理 |
 | `dev-cache@official` | 下表中的开发缓存和构建产物 | 重新构建、运行工具或下载依赖时生成，首次运行可能变慢 |
 | `dev-dependencies@official` | 工作目录内的 `node_modules` 和 Python 虚拟环境 | 需要重新安装依赖；单独选择此规则 |
-| `cleanup@official` | `coredevice-deltas` 与 `dev-cache` 的并集 | 合并以上两类候选项 |
+| `cleanup@official` | `macos-caches@official`、`coredevice-deltas` 与 `dev-cache` 的并集 | 合并应用缓存、日志、安装缓存与构建产物 |
 
 `dev-cache@official` 复用现有核心规则：
 
@@ -76,3 +76,25 @@ findo -q 'rule:coredevice-deltas label:cleanable size:+100M'
 findo ~/Program --rules-file examples/macos-cleanup.yaml -q 'rule:cleanup-large'
 findo ~/Program --rules-file examples/macos-cleanup.yaml -q 'rule:cleanup-with-dependencies'
 ```
+
+## 应用缓存与日志规则包
+
+应用缓存子包把常见用户级缓存整理成规则树；由 `official` 继承时纳入 `official` namespace，单独安装时使用 `macos` namespace：顶层是分组（浏览器、通讯、编辑器、AI、Office、开发工具、日志），分组下每个应用一行，应用行展开就是可清理的子项。
+
+- 应用行是聚合视图。选中它等于选中它下面的全部子项，不会把应用缓存目录本身移走。
+- 子项按目录列出，例如 Chrome 的 `Default`、`System Profile`，每个都能单独选中清理。
+- 只有一个缓存目录的应用（VS Code、Cursor、Sublime Text、Zed、Office、WPS、AI 应用）本身就是可清理项，不再多一层。
+- Homebrew 按 `downloads` 下的安装包逐个列出，崩溃报告按文件列出。
+- 目录、文件与标签都来自规则树；`label:cleanable`、`label:rebuildable` 可直接筛选，分组行只在存在匹配成员时保留。
+
+更新官方包会自动安装此子包，可直接使用 `findo -q 'rule:macos-caches@official'`。也可单独安装：
+
+```sh
+findo rule add https://raw.githubusercontent.com/ygcaicn/findo/main/rules/macos-caches.yaml \
+  --file rules/macos-caches.yaml
+findo -q 'rule:macos-caches@macos'
+```
+
+进入列表后 `l`/`→` 展开分组或应用，`h`/`←` 返回，`Space` 选择整组，`d` 移入废纸篓。规则只列出候选，移动仍然由你确认。
+
+固定路径在删除前仍需确认对应应用已退出；`dev-caches` 与 `official` 的 `dev-cache` 没有重叠路径。

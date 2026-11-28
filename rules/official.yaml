@@ -1,12 +1,16 @@
 schema_version: 1
 namespace: official
-version: 1.0.1
+version: 1.1.2
 description:
-  zh-CN: macOS 应用安装缓存与开发构建产物清理规则
-  zh-TW: macOS 應用程式安裝快取與開發建置產物清理規則
-  en: Cleanup rules for macOS app installation caches and development build output
+  zh-CN: macOS 应用缓存、日志、安装缓存与开发构建产物清理规则
+  zh-TW: macOS 應用程式快取、日誌、安裝快取與開發建置產物清理規則
+  en: Cleanup rules for macOS app caches, logs, installation caches and development build output
 update_url: https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml
-min_findo_version: 0.10.0
+min_findo_version: 0.11.0
+extends:
+  - url: https://raw.githubusercontent.com/ygcaicn/findo/main/rules/macos-caches.yaml
+    path: ./macos-caches.yaml
+    namespace: .
 
 config:
   version: 1
@@ -47,12 +51,12 @@ config:
           select:
             files: true
     cleanup:
-      name: 安装缓存与开发构建产物
+      name: 应用缓存、日志与开发构建产物
       description:
-        zh-CN: 合并 CoreDevice 安装缓存与核心开发缓存规则。
-        zh-TW: 合併 CoreDevice 安裝快取與核心開發快取規則。
-        en: Combines CoreDevice installation caches with core development caches.
-      query: "rule:coredevice-deltas or rule:dev-cache"
+        zh-CN: 合并 macOS 应用缓存、日志、CoreDevice 安装缓存与核心开发缓存规则。
+        zh-TW: 合併 macOS 應用程式快取、日誌、CoreDevice 安裝快取與核心開發快取規則。
+        en: Combines macOS app caches and logs with CoreDevice installation caches and core development caches.
+      query: "rule:macos-caches or rule:coredevice-deltas or rule:dev-cache"
   classifiers:
     coredevice-deltas:
       when: "rule:coredevice-deltas"

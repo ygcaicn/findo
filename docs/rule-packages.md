@@ -29,7 +29,7 @@ findo rule update --unpin official
 https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml
 ```
 
-固定官方 URL、官方 namespace 及其更新 URL 均匹配时，纯数据规则默认信任，不显示风险确认，也不需要 `--trust`。含可执行 resolver 的新快照仍需下述双重确认。curl、Homebrew、`make install` 及 `findo update` 都会安装或刷新官方规则；程序已经是最新版本时，`findo update` 仍会刷新规则。
+固定官方 URL、对应 namespace（`official` 或 `macos`）及其更新 URL 均匹配时，纯数据规则默认信任，不显示风险确认，也不需要 `--trust`。含可执行 resolver 的新快照仍需下述双重确认。curl、Homebrew、`make install` 及 `findo update` 都会安装或刷新官方规则；程序已经是最新版本时，`findo update` 仍会刷新规则。
 
 安装器优先取得线上最新版；网络不可用时使用随包快照，并保留已有较新版本与手动固定版本。首次安装在无交互终端中也能完成官方规则准备。
 
@@ -56,7 +56,9 @@ findo rule update team --trust --trust-resolvers
 ./bin/findo rule update official --file rules/official.yaml
 ```
 
-`rule update official --file` 将本地快照作为离线后备，同时尝试刷新线上版本；不会降级或解除手动固定。安装器每次安装或升级都会执行这一步。`rule add --file` 仍可用于显式安装本地初始快照。
+`official` 通过 `extends` 自动安装 [macos-caches.yaml](../rules/macos-caches.yaml)，使用 `namespace: .` 将其中的规则纳入 `official` namespace；来源仍以 `macos` 单独管理版本与更新。`rule:cleanup` / `rule:cleanup@official` 合并应用缓存、日志、CoreDevice 安装缓存与开发构建产物；只查应用缓存与日志可用 `rule:macos-caches@official`。
+
+`rule update official --file` 按 `extends.path` 读取依赖包的本地快照。路径相对声明该依赖的 YAML 文件解析，嵌套依赖逐层解析，适用于所有来源。二进制安装包及 Homebrew 均携带这两个文件。该命令将本地快照作为离线后备，同时尝试刷新线上版本；不会降级或解除手动固定。安装器每次安装或升级都会执行这一步。`rule add --file` 仍可用于显式安装本地初始快照。
 
 ## YAML 格式与继承
 
@@ -89,7 +91,32 @@ config:
 
 `schema_version` 是包协议版本，`version` 是该 namespace 独立的稳定版本号 `X.Y.Z`；`config.version` 仍是现有规则配置的结构版本。JSON 使用同样字段。
 
-`extends` 递归安装父包。父包保留自己的 namespace、版本与更新 URL，先于子包加载；各 namespace 可独立更新或回滚。继承不复制父规则到子 namespace。包内裸引用优先匹配自己的 namespace；跨 namespace 可显式写 `rule:clean@base`。循环继承、缺失父包、冲突来源与无效引用会阻止变更，当前版本保持有效。继承最多 16 层。
+`extends` 递归安装父包，支持字符串与对象两种写法。对象可同时声明 `url` 与 `path`：`url` 标识订阅来源，`path` 指定本地快照。字符串或省略 `namespace` 的对象保留父包的 namespace；对象中的 `namespace` 可指定其他名称，`.` 表示当前文档加载时的 namespace：
+
+```yaml
+namespace: team
+extends:
+  - https://example.com/base.yaml        # 保留父包 namespace
+  - url: https://example.com/tools.yaml
+    namespace: tools                    # 覆盖为 tools
+  - url: https://example.com/cache.yaml
+    path: ./bundled/cache.yaml           # 与 URL 共存的本地快照
+    namespace: .                        # 纳入 team
+```
+
+本地配置使用同样语法，也可只写 `{path: ./base.yaml}`。原有字符串和 `{source: ...}` 写法继续兼容；不要同时提供表示同一类位置的 `source` 与 `url` / `path`。订阅规则包中的依赖必须声明 HTTPS URL，`path` 为可选本地后备，依赖包仍有自己的版本和更新 URL。
+
+通过 `rule add --file` 或 `rule update official --file` 安装时，`path` 相对声明它的本地 YAML 文件解析，也支持绝对路径和 `~/`。每层依赖都使用自己的文件位置解析下一层路径；有本地快照、已安装缓存、线上快照时选择较新版本，固定版本保持不变，同版本不同内容会拒绝安装。文件缺失可使用 URL 或已安装缓存；文件存在但内容无效会报错。直接从 URL 下载且没有本地声明文件时不读取 `path` 指向的本机文件；仍使用 URL 及已安装快照。不会根据 URL 文件名推测本地路径。
+
+普通启动加载本地配置时不联网：同时声明 `url + path` 时优先加载存在的本地路径，否则引用已订阅 URL 的快照。已安装规则包始终使用保存的不可变快照，不依赖原始本地文件继续存在。
+
+`.` 沿用当前有效 namespace，因此嵌套继承也会跟随外层映射；当前文档未设置 namespace 时，导入到原有无 namespace 的配置作用域。显式 namespace 不能为空或使用保留名称 `core`。
+
+映射作用于该文档的规则、别名、识别器与自定义 badge；裸引用和显式指向自身旧 namespace 的 `rule:` / `ref` 引用随之调整，其他 namespace 的引用保持原样。父包自己的 `extends` 各自按其声明处理，省略映射的祖先保留原 namespace。相同来源与有效 namespace 组合只加载一次，映射到多个 namespace 时分别加载；同一 namespace 内出现同名规则仍需子规则显式 `override: true`，否则拒绝变更。
+
+来源自身的 namespace、版本、信任、更新 URL 与历史不因映射而改变，父包仍可独立更新或回滚。仅作为依赖的包按照继承声明加载，不额外在原 namespace 重复加载；没有继承关系的已订阅来源照常独立加载。本地文件引用已订阅 HTTPS 来源时，另外加载指定映射视图，订阅来源仍按原有关系加载。resolver/hook 的授权及工作目录仍绑定原始来源快照。
+
+包内裸引用优先匹配当前有效 namespace；跨 namespace 可显式写 `rule:clean@base`。循环继承、缺失父包、冲突来源与无效引用会阻止变更，当前版本保持有效。继承最多 16 层。
 
 新增包按 URL 下载一次后，后续更新跟随其 `update_url`，因此下载入口和更新地址可以不同。`rule del` 接受最初登记的 URL 或当前更新 URL；仍有继承关系或用户规则引用时，移除会被拒绝。
 
@@ -145,7 +172,7 @@ rules:
 
 本地文件可用 `extends: [./base.yaml]` 继承相对自身位置的文件。继承 HTTPS URL 时要求先用 `rule add` 安装并信任该来源，普通启动不会联网。也可用 `--rules-file` 查看包格式的本地 YAML。修改规则后重新启动 findo 生效。
 
-加载顺序为：核心 → 已安装父包 / 子包 → 主用户配置 → `rules.d` → 显式文件。重复实际文件只加载一次；namespace 内同名替换需要显式 override。
+加载顺序为：核心 → 已安装父包 / 子包 → 主用户配置 → `rules.d` → 显式文件。相同实际文件与有效 namespace 组合只加载一次；namespace 内同名替换需要显式 override。
 
 ## 启用与禁用
 

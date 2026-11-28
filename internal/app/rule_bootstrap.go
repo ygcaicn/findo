@@ -87,7 +87,7 @@ func (store rulePackStore) prepareOfficial(ctx context.Context, registry *rulePa
 			return fmt.Sprintf("official %s (newer cached version)", current.Current.Version), nil
 		}
 	}
-	message, err := store.stageTree(ctx, registry, sourceURL, best, "official", map[string]bool{}, map[string]bool{})
+	message, err := store.stageTree(ctx, registry, sourceURL, best, "official", seedFile, map[string]bool{}, map[string]bool{})
 	if err == nil && downloadErr != nil {
 		message += " (bundled snapshot)"
 	}

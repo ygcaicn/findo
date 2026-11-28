@@ -32,7 +32,8 @@ func (store rulePackStore) confirmTrust(registry *rulePackRegistry, out io.Write
 		if needsExecutionConsent {
 			executable = append(executable, i)
 		}
-		if source.ID == "official" && source.URL == officialRulePackURL && source.UpdateURL == officialRulePackURL && !needsExecutionConsent {
+		officialURL := map[string]string{"official": officialRulePackURL, "macos": macosRulePackURL}[source.ID]
+		if officialURL != "" && source.URL == officialURL && source.UpdateURL == officialURL && !needsExecutionConsent {
 			registry.Sources[i].Trusted = true
 			continue
 		}
@@ -57,7 +58,14 @@ func (store rulePackStore) confirmTrust(registry *rulePackRegistry, out io.Write
 			fmt.Fprintln(out, safeText(description))
 		}
 		for _, parent := range pack.Extends {
-			fmt.Fprintf(out, "extends: %s\n", safeText(parent))
+			fmt.Fprintf(out, "extends: %s", safeText(parent.locator()))
+			if parent.remoteURL() != "" && parent.localPath() != "" {
+				fmt.Fprintf(out, " (path: %s)", safeText(parent.localPath()))
+			}
+			if parent.Namespace != nil {
+				fmt.Fprintf(out, " (namespace: %s)", safeText(*parent.Namespace))
+			}
+			fmt.Fprintln(out)
 		}
 		_, presets, err := decodeConfig(pack.Config, store.root)
 		if err != nil {

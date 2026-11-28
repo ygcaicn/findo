@@ -2,19 +2,20 @@
 
 Fast. Lightweight. Native preview. Friendly. Free. findo brings file search, native Quick Look, selection, Trash, and collection into one macOS terminal workflow. Surface caches and build artifacts with queries and rules, then preview and collect the files worth keeping. Browse, select, and organize directly from the floating native preview, synchronized with your terminal.
 
-## Updates in v0.10.1
+## Updates in v0.11.0
 
-- Trust the fixed official rule source by default. Official installation and updates complete without a trust prompt; third-party sources and external inherited packs still require confirmation.
-- Install or refresh official rules whenever findo is installed or updated. Installers use the newest online, bundled, or cached compatible rules and preserve explicitly pinned versions.
-- Add `findo cleanup ~/Program`, equivalent to `findo ~/Program -q 'rule:cleanup'`, with support for queries, native find predicates, and indexes.
-- Publish official rules 1.0.1 with all cleanup groups in the `official` namespace. Existing 1.0.0 snapshots and old qualified core references continue to work during upgrades.
+- Organize cleanup rules as recursive YAML trees with source roots, queries, references, aggregation groups, and inherited display metadata. Selection and file operations use the actual members of each group.
+- Control inherited namespaces with `extends`: preserve the source namespace, assign a new one, or use `namespace: .` to import into the current namespace. Internal self references, aliases, classifiers, and custom badges follow the mapping; conflicting rules require explicit `override: true`.
+- Declare both `url` and `path` for any inherited package. Bundled snapshots resolve relative to their declaring file, including nested dependencies; installation selects the newest valid local, cached, or online version and preserves pinned versions. Existing string and `source` declarations remain supported.
+- Ship official rules 1.1.2 and macOS caches 0.3.1. `cleanup@official` now combines app caches, logs, installation caches, and development build output. Both YAML snapshots are bundled for offline installation. These new packs require findo 0.11.0; upgrade the program before updating rules.
+- Support executable resolvers and file-operation hooks with separate source and execution consent for each new snapshot. Namespace mapping preserves the original snapshot's authorization and working directory.
 
 ```sh
 findo rule update official
 findo cleanup ~/Program
 ```
 
-Full details: [Rule packages](https://github.com/ygcaicn/findo/blob/v0.10.1/docs/rule-packages.md) · [CHANGELOG](https://github.com/ygcaicn/findo/blob/v0.10.1/CHANGELOG.md#0101--2026-11-28).
+Full details: [Rule packages](https://github.com/ygcaicn/findo/blob/v0.11.0/docs/rule-packages.md) · [CHANGELOG](https://github.com/ygcaicn/findo/blob/v0.11.0/CHANGELOG.md#0110--2026-11-29).
 
 `findo update` remains available for verified curl installations. Homebrew users can run `brew update && brew upgrade ygcaicn/findo/findo`.
 
@@ -53,7 +54,7 @@ findo ~/Downloads -q 'rule:photo or rule:doc' -c ~/Desktop/collection
 - `install.sh`: installer for this release
 - `findo.rb`: base Homebrew formula with pinned archive URLs and checksums
 - `*.bottle.tar.gz` and `findo.bottle.rb`: standard Homebrew bottles and merged formula, added after the Homebrew packaging workflow completes
-- The binary archives include `official.yaml` as an offline initial rule snapshot
+- The binary archives include `official.yaml` and `macos-caches.yaml` as offline initial rule snapshots
 - GitHub's source archives: source installation
 
 The binaries use an ad-hoc signature and are not Apple Developer ID signed or notarized. macOS download handling may require approval; see the [installation notes](https://github.com/ygcaicn/findo/blob/main/docs/installation.md).

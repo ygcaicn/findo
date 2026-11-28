@@ -214,7 +214,7 @@ func TestOfficialExecutableSnapshotRequiresTwoConfirmations(t *testing.T) {
 	store := ruleStoreFixture(t)
 	roots := resolverHelper(t, "raw", `{"paths":[]}`)
 	data := bytes.ReplaceAll(executableRulePackFixture(t, "official", "1.1.0", &roots, nil), []byte("https://fixture.invalid/source"), []byte(officialRulePackURL))
-	store.client, store.input = officialFixtureClient(data, false), strings.NewReader("y\nn\n")
+	store.client, store.input = officialFixtureClient(t, data, false), strings.NewReader("y\nn\n")
 	var out bytes.Buffer
 	if err := store.runCommand(context.Background(), []string{"update", "official"}, &out); err == nil || strings.Count(out.String(), "[y/N]") != 2 {
 		t.Fatal("official executable snapshot bypassed confirmation", err, out.String())
@@ -237,7 +237,7 @@ func TestInheritedResolverNeedsExecutionConsent(t *testing.T) {
 		}
 		var child rulePack
 		_ = json.Unmarshal(rulePackFixture("child", "1.0.0", "rule:cache@parent"), &child)
-		child.UpdateURL, child.Extends = endpoint+"/child", []string{endpoint + "/parent"}
+		child.UpdateURL, child.Extends = endpoint+"/child", []ruleExtension{{Source: endpoint + "/parent"}}
 		_ = json.NewEncoder(w).Encode(child)
 	}))
 	defer server.Close()

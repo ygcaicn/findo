@@ -16,7 +16,7 @@ import (
 )
 
 // Release builds override this value with -ldflags -X.
-var version = "0.10.1"
+var version = "0.11.0"
 
 type options struct {
 	browseLocation   string
