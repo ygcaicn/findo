@@ -10,7 +10,7 @@ import (
 	"sync"
 )
 
-const nativePreviewFlag = "--fileclean-preview-host"
+const nativePreviewFlag = "--findo-preview-host"
 
 var hostBundle struct {
 	sync.Once
@@ -20,7 +20,7 @@ var hostBundle struct {
 
 func previewCommand() (*exec.Cmd, error) {
 	if !nativePreviewSupported {
-		return nil, fmt.Errorf("此构建未包含原生预览，请使用 CGO_ENABLED=1 go build 或 make build")
+		return nil, fmt.Errorf("%s", tr("此构建未包含原生预览，请使用 CGO_ENABLED=1 go build 或 make build"))
 	}
 	hostBundle.Do(func() { hostBundle.executable, hostBundle.err = preparePreviewHost() })
 	if hostBundle.err != nil {
@@ -47,12 +47,12 @@ func preparePreviewHost() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cache = filepath.Join(cache, "fileclean")
+	cache = filepath.Join(cache, "findo")
 	if err := os.MkdirAll(cache, 0o700); err != nil {
 		return "", err
 	}
 	root := filepath.Join(cache, fmt.Sprintf("preview-%x", hash.Sum(nil)[:16]))
-	host := filepath.Join(root, "FilecleanPreview.app", "Contents", "MacOS", "FilecleanPreview")
+	host := filepath.Join(root, "FindoPreview.app", "Contents", "MacOS", "FindoPreview")
 	if info, err := os.Stat(host); err == nil && info.Mode().IsRegular() && info.Mode()&0o100 != 0 {
 		return host, nil
 	}
@@ -61,7 +61,7 @@ func preparePreviewHost() (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(temporary)
-	bundle := filepath.Join(temporary, "FilecleanPreview.app")
+	bundle := filepath.Join(temporary, "FindoPreview.app")
 	contents := filepath.Join(bundle, "Contents")
 	if err := os.MkdirAll(filepath.Join(contents, "MacOS"), 0o700); err != nil {
 		return "", err
@@ -69,7 +69,7 @@ func preparePreviewHost() (string, error) {
 	if _, err := source.Seek(0, io.SeekStart); err != nil {
 		return "", err
 	}
-	destination, err := os.OpenFile(filepath.Join(contents, "MacOS", "FilecleanPreview"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
+	destination, err := os.OpenFile(filepath.Join(contents, "MacOS", "FindoPreview"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
 	if err != nil {
 		return "", err
 	}
@@ -84,9 +84,9 @@ func preparePreviewHost() (string, error) {
 	info := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.fileclean.preview</string>
-<key>CFBundleName</key><string>Fileclean Preview</string>
-<key>CFBundleExecutable</key><string>FilecleanPreview</string>
+<key>CFBundleIdentifier</key><string>com.findo.preview</string>
+<key>CFBundleName</key><string>Findo Preview</string>
+<key>CFBundleExecutable</key><string>FindoPreview</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>%s</string>
 <key>NSPrincipalClass</key><string>FCPreviewApplication</string>
@@ -97,9 +97,9 @@ func preparePreviewHost() (string, error) {
 	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), []byte(info), 0o600); err != nil {
 		return "", err
 	}
-	output, err := exec.Command("/usr/bin/codesign", "--force", "--sign", "-", "--identifier", "com.fileclean.preview", bundle).CombinedOutput()
+	output, err := exec.Command("/usr/bin/codesign", "--force", "--sign", "-", "--identifier", "com.findo.preview", bundle).CombinedOutput()
 	if err != nil {
-		return "", fmt.Errorf("无法准备原生预览宿主：%w", commandError(err, output))
+		return "", fmt.Errorf(tr("无法准备原生预览宿主：%w"), commandError(err, output))
 	}
 	if err := os.Rename(temporary, root); err != nil {
 		// Another instance may have finished preparing the same binary first.

@@ -3,3 +3,9 @@
 .DS_Store
 *.test
 coverage.out
+__pycache__/
+
+.playwright-mcp/
+
+# Internal launch planning stays outside the public repository.
+/docs/launch.md

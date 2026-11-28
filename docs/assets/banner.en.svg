@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="title desc">
+  <title id="title">findo</title>
+  <desc id="desc">Uncover the clutter apps and agents leave behind. Keep the files that matter from being forgotten.</desc>
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 L 0 0 0 40" fill="none" stroke="#ffffff" stroke-opacity=".035"/></pattern>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#111e2b"/><stop offset="1" stop-color="#142b34"/></linearGradient>
+  </defs>
+  <rect width="1280" height="400" rx="22" fill="url(#bg)"/>
+  <rect width="1280" height="400" rx="22" fill="url(#grid)"/>
+  <path d="M76 72h42l15 15h63v72H76z" fill="#87e4c0" fill-opacity=".1" stroke="#87e4c0" stroke-width="3" stroke-linejoin="round"/>
+  <circle cx="135" cy="120" r="20" fill="none" stroke="#87e4c0" stroke-width="4"/>
+  <path d="m150 135 18 18" stroke="#87e4c0" stroke-width="4" stroke-linecap="round"/>
+  <text x="226" y="152" fill="#f3f8f7" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif" font-size="108" font-weight="700" letter-spacing="-5">findo<tspan fill="#87e4c0">.</tspan></text>
+  <text x="76" y="228" fill="#e4eeec" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif" font-size="25" font-weight="500">Uncover app and agent clutter.</text>
+  <text x="76" y="274" fill="#98b1b9" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif" font-size="25" font-weight="500">Keep the files that matter from being forgotten.</text>
+  <text x="76" y="313" fill="#98b1b9" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', sans-serif" font-size="16">Fast · Lightweight · Native preview · Friendly · Free</text>
+  <text x="76" y="353" fill="#87e4c0" font-family="ui-monospace, Menlo, monospace" font-size="17">macOS · Apple Silicon + Intel · MIT</text>
+  <rect x="754" y="72" width="450" height="256" rx="16" fill="#0b151f" stroke="#304850"/>
+  <circle cx="780" cy="98" r="5" fill="#f08d87"/><circle cx="800" cy="98" r="5" fill="#ebca78"/><circle cx="820" cy="98" r="5" fill="#87e4c0"/>
+  <text x="780" y="154" fill="#87e4c0" font-family="ui-monospace, Menlo, monospace" font-size="20">$ <tspan fill="#eef5f4">findo ~/Downloads</tspan></text>
+  <path d="M780 183h397" stroke="#263d47"/>
+  <text x="780" y="220" fill="#98b1b9" font-family="ui-monospace, Menlo, monospace" font-size="15">p  preview       space  select</text>
+  <text x="780" y="253" fill="#98b1b9" font-family="ui-monospace, Menlo, monospace" font-size="15">c  collect       d      trash</text>
+  <text x="780" y="293" fill="#87e4c0" font-family="ui-monospace, Menlo, monospace" font-size="15">u  undo up to 100 steps</text>
+</svg>

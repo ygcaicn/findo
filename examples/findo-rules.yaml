@@ -1,0 +1,75 @@
+version: 1
+
+rules:
+  dev:
+    name: 项目依赖与编译产物
+    query: >-
+      rule:node_modules or rule:venv or rule:xcode or
+      rule:swift or rule:rust or rule:python or rule:gradle or rule:node-build
+
+  workspace:
+    name: 工作目录中的文件与项目资源
+    sources:
+      - roots: {mode: inherit}
+        select:
+          files: "rule:doc or rule:photo"
+          directories: "rule:dev"
+
+  wework-media:
+    name: 企业微信图片和视频
+    sources:
+      - roots:
+          mode: replace
+          paths:
+            - "~/Library/Containers/com.tencent.WeWorkMac/Data/Documents/Profiles/*/Caches"
+        select:
+          files: "rule:photo or rule:video"
+
+  review:
+    name: 工作目录与企业微信
+    query: "rule:workspace or rule:wework-media"
+
+  darwin-cache:
+    name: macOS 用户缓存（需要 Python 3）
+    sources:
+      - roots:
+          resolver:
+            command: [python3, macos-cache-resolver.py]
+          paths: ["*"]
+        select:
+          directories: true
+
+classifiers:
+  darwin-cache-owner:
+    when: "rule:darwin-cache"
+    resolver:
+      command: [python3, macos-cache-resolver.py]
+    category: cache.app
+    display:
+      icon: "🗂️"
+      name: "{meta.app_name}"
+      fallback: "{entry.name}"
+      secondary: "{entry.name}"
+      tip: "{meta.app_status} · {meta.evidence} · {meta.app_path}"
+
+  node-dependencies:
+    display:
+      icon: "📦"
+      badges: ["rebuildable"]
+      name: "{project.name}"
+      fallback: "{entry.parent.name}"
+      secondary: "{entry.name}"
+      tip: "Node.js 项目依赖"
+
+  python-environment:
+    display:
+      icon: "🐍"
+      name: "{project.name}"
+      fallback: "{entry.parent.name}"
+      secondary: "{entry.name}"
+      tip: "Python 虚拟环境"
+
+badges:
+  rebuildable:
+    icon: "🧹"
+    label: 可重建

@@ -14,12 +14,12 @@ import (
 
 func TestParseFindAndAppOptions(t *testing.T) {
 	root := t.TempDir()
-	opts, _, err := parseOptions([]string{root, "-type", "f", "-iname", "*.mp4", "-size", "+100M", "--exclude", "mov", "-mtime", "+30"}, io.Discard)
+	opts, _, err := parseOptions([]string{root, "-type", "f", "-iname", "*.mp4", "-size", "+100M", "-q", "!.mov", "-mtime", "+30"}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"-type", "f", "-iname", "*.mp4", "-size", "+100M", "-mtime", "+30"}
-	if !reflect.DeepEqual(opts.find.expression, want) || !reflect.DeepEqual(opts.filter.exclude, typeFilter{"mov"}) || len(opts.filter.include) != 0 {
+	if !reflect.DeepEqual(opts.find.expression, want) || opts.query != "!.mov" || len(opts.filter.include) != 0 {
 		t.Fatalf("wrong find/app split: %+v", opts)
 	}
 	app, query, err := splitFindArgs([]string{"-EL", root, "(", "-name", "--exclude", "-o", "-newermt", "2026-01-01", ")", "!", "-empty", "-print", "--", "-x"})

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,10 +16,12 @@ func (m *model) requestPreview(path string, delay time.Duration) tea.Cmd {
 	m.previewID = m.preview.request()
 	m.previewPath, m.previewOpen = path, path != ""
 	id, controller, mode := m.previewID, m.preview, m.previewMode
-	if path == "" {
-		m.status, m.statusErr = "预览已关闭", false
-	} else {
-		m.status, m.statusErr = "预览："+filepath.Base(path)+" · p/Esc 关闭 · 空格/l 选中", false
+	if !m.statusNotice {
+		if path == "" {
+			m.status, m.statusErr = tr("预览已关闭"), false
+		} else {
+			m.status, m.statusErr = tr("预览：")+filepath.Base(path), false
+		}
 	}
 	return func() tea.Msg {
 		if delay > 0 {
@@ -41,12 +44,26 @@ func waitPreviewMessage(process *previewProcess) tea.Cmd {
 
 func previewListKey(name string) (tea.KeyMsg, bool) {
 	switch name {
-	case "j", "k", "l", "d", "u", "a", "o", "c", "s", "r", "g", "G":
+	case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "j", "k", "J", "K", "l", "d", "u", "a", "o", "x", "c", "y", "s", "r", "g", "G":
 		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(name)}, true
+	case "shift+j":
+		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'J'}}, true
+	case "shift+k":
+		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'K'}}, true
+	case "space":
+		return tea.KeyMsg{Type: tea.KeySpace}, true
 	case "left", "up":
 		return tea.KeyMsg{Type: tea.KeyUp}, true
 	case "right", "down":
 		return tea.KeyMsg{Type: tea.KeyDown}, true
+	case "shift+up", "shift+left":
+		return tea.KeyMsg{Type: tea.KeyShiftUp}, true
+	case "shift+down", "shift+right":
+		return tea.KeyMsg{Type: tea.KeyShiftDown}, true
+	case "shift+home":
+		return tea.KeyMsg{Type: tea.KeyShiftHome}, true
+	case "shift+end":
+		return tea.KeyMsg{Type: tea.KeyShiftEnd}, true
 	case "tab":
 		return tea.KeyMsg{Type: tea.KeyTab}, true
 	case "backspace":
@@ -101,7 +118,7 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.err != nil {
 			m.previewOpen, m.previewPath = false, ""
-			m.status, m.statusErr = "无法打开预览："+msg.err.Error(), true
+			m.status, m.statusErr = tr("无法打开预览：")+msg.err.Error(), true
 		} else if msg.process != nil && m.previewProcess != msg.process {
 			m.previewProcess = msg.process
 			return m, waitPreviewMessage(msg.process)
@@ -110,14 +127,20 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.process != m.previewProcess {
 			return m, nil
 		}
+		if msg.Type == "key" || msg.Type == "navigate" || msg.Type == "select" {
+			m.statusNotice = false
+		}
 		var cmd tea.Cmd
 		if m.previewOpen {
 			switch msg.Type {
 			case "key":
 				if key, ok := previewListKey(msg.Key); ok {
-					deleting := msg.Key == "d" || msg.Key == "backspace"
-					if deleting && (msg.ID != m.previewID || msg.Path != m.previewPath || msg.Path != m.focusedPath()) {
-						m.status = "预览正在切换，待当前文件显示后可删除"
+					if m.searching && m.searchError != nil {
+						break
+					}
+					requiresCurrentItem := msg.Key == "d" || msg.Key == "backspace" || msg.Key == "c" || msg.Key == "x"
+					if requiresCurrentItem && (msg.ID != m.previewID || msg.Path != m.previewPath || msg.Path != m.focusedPath()) {
+						m.status = tr("预览正在切换，待当前文件显示后可操作")
 						break
 					}
 					m.lastClick = mouseClick{}
@@ -131,13 +154,23 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 					cmd = tea.Batch(keyCmd, previewCmd)
 				}
 			case "navigate":
-				if m.trashing || m.restoring {
+				m.navigationCount = 0
+				if m.fileOperationBusy() {
 					break
 				}
 				m.moveCursor(max(-1, min(msg.Delta, 1)))
 				cmd = m.syncPreview()
 			case "select":
-				if m.trashing || m.restoring {
+				m.navigationCount = 0
+				if m.fileOperationBusy() {
+					break
+				}
+				if m.rows != nil {
+					if id, err := m.rows.idForPath(context.Background(), msg.Path); err == nil {
+						if file, err := m.rows.get(context.Background(), id); err == nil {
+							m.toggleSQLiteSelection(id, file.size)
+						}
+					}
 					break
 				}
 				for _, file := range m.files {
@@ -153,19 +186,22 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 			case "ready":
 				if msg.ID == m.previewID {
 					m.previewMode = msg.Mode
-					m.status, m.statusErr = "原生预览："+filepath.Base(msg.Path)+" · j/k 移动 · l 选中 · d 废纸篓", false
-					if msg.Mode == "player" {
-						m.status = "原生播放器：" + filepath.Base(msg.Path) + " · j/k 移动 · l 选中 · d 废纸篓"
+					if !m.statusNotice {
+						m.status, m.statusErr = tr("原生预览：")+filepath.Base(msg.Path), false
+						if msg.Mode == "player" {
+							m.status = tr("原生播放器：") + filepath.Base(msg.Path)
+						}
 					}
 				}
 			case "closed":
 				if msg.ID == m.previewID {
+					m.navigationCount = 0
 					m.previewOpen, m.previewPath = false, ""
-					m.status, m.statusErr = "预览已关闭", false
+					m.status, m.statusErr = tr("预览已关闭"), false
 				}
 			case "error":
 				if msg.ID == m.previewID {
-					m.status, m.statusErr = "原生预览："+msg.Message, true
+					m.status, m.statusErr = tr("原生预览：")+tr(msg.Message), true
 				}
 			}
 		}
@@ -175,16 +211,17 @@ func (m model) updatePreview(message tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.previewProcess = nil
+		m.navigationCount = 0
 		if msg.err != nil && m.previewMode != "player" && isVideoPath(m.previewPath) {
 			m.previewMode = "player"
 			cmd := m.requestPreview(m.previewPath, 0)
-			m.status, m.statusErr = "Quick Look 异常，正在切换原生播放器…", true
+			m.status, m.statusErr = tr("Quick Look 异常，正在切换原生播放器…"), true
 			return m, cmd
 		}
 		m.previewOpen, m.previewPath = false, ""
-		m.status, m.statusErr = "预览已关闭", msg.err != nil
+		m.status, m.statusErr = tr("预览已关闭"), msg.err != nil
 		if msg.err != nil {
-			m.status = "预览结束：" + msg.err.Error()
+			m.status = tr("预览结束：") + msg.err.Error()
 		}
 	}
 	cmd := m.syncPreview()

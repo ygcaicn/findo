@@ -1,0 +1,43 @@
+**Uncover the clutter apps and agents leave behind. Keep the files that matter from being forgotten.**
+
+Fast. Lightweight. Native preview. Friendly. Free. findo brings file search, native Quick Look, selection, Trash, and collection into one macOS terminal workflow. Surface caches and build artifacts with queries and rules, then preview and collect the files worth keeping. Browse, select, and organize directly from the floating native preview, synchronized with your terminal.
+
+Built for responsive interaction with large file lists. A local 10M synthetic-record benchmark measured 0.350 ms P95 for navigation + a deletion-result update + viewport generation, with about 79.44 MiB of live Go heap for the list. This excludes full scans, terminal drawing, native file moves, and whole-process RSS; see the [benchmark scope and reproduction](https://github.com/ygcaicn/findo/blob/main/docs/performance.md).
+
+## Install
+
+Requires macOS 14 or later, on Apple Silicon or Intel.
+
+```sh
+# Homebrew (the tap formula updates after this release is published)
+brew tap ygcaicn/findo https://github.com/ygcaicn/findo
+brew install ygcaicn/findo/findo
+
+# GitHub installer: installs to ~/.local/bin and verifies SHA-256
+curl -fsSL https://github.com/ygcaicn/findo/releases/latest/download/install.sh | sh
+```
+
+For a pre-release, download its `install.sh` asset and run `FINDO_VERSION=vX.Y.Z-rc.1 sh install.sh` with the actual release tag. Source installation and version pinning: [README](https://github.com/ygcaicn/findo#安装).
+
+## Try it
+
+```sh
+findo ~/Downloads
+findo ~/Program -q 'rule:node_modules or rule:venv'
+findo ~/Downloads -q 'rule:photo or rule:doc' -c ~/Desktop/collection
+```
+
+`p` previews, Space selects, `c` moves to the collection directory, `d` moves to Trash, and `u` undoes up to 100 operations within the current session. Trashed files still occupy disk space until Trash is emptied. Selected items hidden by a filter are included in batch operations.
+
+## Assets
+
+- `findo_darwin_arm64.tar.gz`: Apple Silicon
+- `findo_darwin_amd64.tar.gz`: Intel
+- `SHA256SUMS`: SHA-256 checksums for archives and installer
+- `install.sh`: installer for this release
+- `findo.rb`: Homebrew formula with pinned archive URLs and checksums
+- GitHub's source archives: source installation
+
+The binaries use an ad-hoc signature and are not Apple Developer ID signed or notarized. macOS download handling may require approval; see the [installation notes](https://github.com/ygcaicn/findo/blob/main/docs/installation.md).
+
+Changes and limitations: [CHANGELOG](https://github.com/ygcaicn/findo/blob/main/CHANGELOG.md) · [Usage](https://github.com/ygcaicn/findo/blob/main/docs/usage.md) · [Performance measurements](https://github.com/ygcaicn/findo/blob/main/docs/performance.md).

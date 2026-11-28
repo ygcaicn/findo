@@ -1,62 +1,101 @@
 package app
 
 import (
+	"errors"
+	_ "findo/internal/terminal"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/pflag"
 )
 
-const version = "0.7.0"
+// Release builds override this value with -ldflags -X.
+var version = "0.8.0"
 
 type options struct {
-	root     string
-	filter   fileFilter
-	find     findQuery
-	findRoot string
+	autoRefresh      bool
+	paged            bool
+	maxMemory        int64
+	index            *indexSession
+	indexRequests    []indexRequest
+	originalArgs     []string
+	root             string
+	filter           fileFilter
+	find             findQuery
+	findRoot         string
+	apps             []string
+	targets          []scanTarget
+	collectPath      string
+	collectExplicit  bool
+	startedAt        time.Time
+	previewStatePath string
+	ruleRoots        []scanTarget
+	directories      bool
+	query            string
+	plan             *queryPlan
+	catalog          *ruleCatalog
+	explain          bool
+	presentation     *presentationEngine
+	icons            string
+	configFiles      []string
 }
 
 func parseOptions(args []string, out io.Writer) (options, bool, error) {
-	flags := pflag.NewFlagSet("fileclean", pflag.ContinueOnError)
-	flags.SetOutput(out)
-	flags.SortFlags = false
-	flags.SetNormalizeFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
-		if name == "type" {
-			name = "include"
-		}
-		return pflag.NormalizedName(name)
-	})
-	var values, excluded []string
-	var help, showVersion bool
-	flags.StringSliceVarP(&values, "include", "t", nil, "包含的扩展名，逗号分隔，可重复；默认 '*'（所有类型）")
-	flags.StringSliceVarP(&excluded, "exclude", "x", nil, "排除的扩展名，优先于 include；逗号分隔，可重复")
-	flags.BoolVarP(&help, "help", "h", false, "显示帮助")
-	flags.BoolVarP(&showVersion, "version", "v", false, "显示版本")
-	flags.Usage = func() {
-		fmt.Fprintln(out, "fileclean — macOS 文件清理 TUI")
-		fmt.Fprintln(out, "\n用法：fileclean [目录] [find 查询参数] [--include 类型,...] [--exclude 类型,...]")
-		fmt.Fprintln(out, "\n示例：fileclean ~/Downloads --exclude jpg,png")
-		fmt.Fprintln(out, "      fileclean . --include zip,dmg,mp4 --exclude dmg")
-		fmt.Fprintln(out, "      fileclean . --include '*' --exclude log")
-		fmt.Fprintln(out, "      fileclean ~/Downloads -type f -iname '*.mp4' -size +100M -mtime +30")
-		fmt.Fprintln(out, "      fileclean . -maxdepth 3 \\( -name '*.zip' -o -name '*.dmg' \\) --exclude dmg")
-		fmt.Fprintln(out, "\n兼容系统 find 的查询 / 遍历参数；不执行 -delete / -exec 等动作。")
-		fmt.Fprintln(out, "\n-t / --type 是 --include 的别名；'*' 请加引号，避免 shell 展开。")
-		fmt.Fprintln(out, "\n默认递归扫描当前目录，按文件大小从大到小排列。")
-		fmt.Fprintln(out, "空格/l 选中 · p 预览 · d/Backspace 移入废纸篓 · u 撤回（100 步）")
-		fmt.Fprintln(out, "鼠标：单击定位 · 点圆圈选中 · 双击预览 · 滚轮滚动 · 点击表头排序")
-		fmt.Fprintln(out, "o Finder 定位 · c 复制路径 · ? 完整按键帮助")
-		fmt.Fprintln(out)
-		flags.PrintDefaults()
-	}
-	appArgs, query, err := splitFindArgs(args)
+	startedAt := time.Now()
+	_ = setLanguage("auto")
+	appArgs, native, err := splitFindArgs(args)
 	if err != nil {
 		return options{}, false, err
+	}
+	if err := setLanguage(languageOption(appArgs)); err != nil {
+		return options{}, false, err
+	}
+	flags := pflag.NewFlagSet("findo", pflag.ContinueOnError)
+	flags.SetOutput(out)
+	flags.SortFlags = false
+	var queries []string
+	var help, showVersion, listRules, explain, autoRefresh bool
+	var collectPath string
+	var rulesFiles []string
+	var indexValues []string
+	var memoryBudget string
+	var iconMode, requestedLanguage string
+	flags.StringVarP(&collectPath, "collect", "c", "", tr("收集目录；默认桌面 collect_YYYYMMDD.HHMMSS，首次按 c 创建"))
+	flags.StringArrayVar(&indexValues, "index", nil, tr("自动保存/加载索引；省略路径时按扫描根生成 .fo，可重复"))
+	flags.Lookup("index").NoOptDefVal = indexAuto
+	flags.StringVar(&memoryBudget, "max-memory", "", tr("Go 运行时软内存预算，例如 3GiB；默认遵循 GOMEMLIMIT，不修改 GOGC"))
+	flags.BoolVar(&autoRefresh, "auto-refresh", false, tr("启动时开启文件变更自动刷新；默认关闭，Shift+R 切换"))
+	flags.StringArrayVarP(&queries, "query", "q", nil, tr("查询表达式；支持 rule:、size:、时间、or、! 和括号；重复按 AND 组合"))
+	flags.BoolVar(&explain, "explain", false, tr("显示扫描目录、find 参数与补充判断，不进入 TUI"))
+	flags.StringArrayVar(&rulesFiles, "rules-file", nil, tr("加载 YAML/JSON 规则和展示配置，可重复；默认读取 ~/.config/findo/rules.yaml"))
+	flags.StringVar(&iconMode, "icons", "emoji", tr("图标模式：emoji、text 或 none"))
+	flags.StringVar(&requestedLanguage, "lang", "auto", tr("界面语言：auto、en、zh-CN 或 zh-TW；默认跟随系统"))
+	flags.BoolVar(&listRules, "list-rules", false, tr("列出规则、扫描范围及嵌套表达式"))
+	flags.BoolVarP(&help, "help", "h", false, tr("显示帮助"))
+	flags.BoolVarP(&showVersion, "version", "v", false, tr("显示版本"))
+	flags.Usage = func() {
+		fmt.Fprintln(out, tr("findo — 查找、预览、选择、清理、收集"))
+		fmt.Fprintln(out, tr("\n用法：findo [目录 ...] [find 查询参数] [-q '表达式']"))
+		fmt.Fprintln(out, tr("\n示例：findo ~/Downloads -q '(.mp4 or .pdf) size:+1G mtime:+7d !backup'"))
+		fmt.Fprintln(out, "      findo ~/Downloads ~/Program -q 'rule:doc or .mp4 or rule:photo'")
+		fmt.Fprintln(out, "      findo -q 'rule:wework' -c ~/Desktop/work-collect")
+		fmt.Fprintln(out, "      findo ~/Program -q '(rule:node_modules or rule:venv) size:+100M'")
+		fmt.Fprintln(out, "      findo ~/Downloads -iname '*.mp4' -size +100M -q '!backup'")
+		fmt.Fprintln(out, "      findo ~/Downloads -q 'rule:doc or rule:wework' --explain")
+		fmt.Fprintln(out, "      findo --list-rules")
+		fmt.Fprintln(out, tr("\n原生 find 条件与整个 query 按 AND 组合，包含固定路径的规则分支。"))
+		fmt.Fprintln(out, tr("正则、目录汇总大小等由补充判断保证与列表搜索一致。"))
+		fmt.Fprintln(out, tr("已移除 --rule、--include、--exclude、--type 和 -x；使用 query 或原生 find。"))
+		fmt.Fprintln(out, tr("默认递归扫描当前目录，按大小从大到小排列。"))
+		fmt.Fprintln(out, tr("空格/l 选中 · p 预览 · c 收集 · d 删除 · u 撤回 · x 打开 · / 搜索 · ? 帮助"))
+		fmt.Fprintln(out)
+		flags.PrintDefaults()
 	}
 	if err := flags.Parse(appArgs); err != nil {
 		return options{}, false, err
@@ -66,54 +105,188 @@ func parseOptions(args []string, out io.Writer) (options, bool, error) {
 		return options{}, true, nil
 	}
 	if showVersion {
-		fmt.Fprintln(out, "fileclean "+version)
+		fmt.Fprintln(out, "findo "+version)
 		return options{}, true, nil
 	}
-	if flags.Changed("include") && len(values) == 0 {
-		return options{}, false, fmt.Errorf("--include 需要至少一个扩展名，或 '*' 表示所有类型")
+	maximumMemory, err := parseMemoryBudget(memoryBudget)
+	if err != nil {
+		return options{}, false, err
 	}
-	if flags.Changed("exclude") && len(excluded) == 0 {
-		return options{}, false, fmt.Errorf("--exclude 需要至少一个扩展名")
+	configuration, err := loadConfiguration(rulesFiles)
+	if err != nil {
+		return options{}, false, err
 	}
-	if flags.NArg() > 1 {
-		return options{}, false, fmt.Errorf("只能指定一个扫描目录")
+	presets := configuration.Presets
+	catalog, err := newRuleCatalog(presets)
+	if err != nil {
+		return options{}, false, err
 	}
-	root := "."
-	if flags.NArg() == 1 {
-		root = flags.Arg(0)
+	if !flags.Changed("icons") && os.Getenv("TERM") == "dumb" {
+		iconMode = "text"
 	}
-	if root == "~" || strings.HasPrefix(root, "~/") {
-		home, err := os.UserHomeDir()
+	if iconMode != "emoji" && iconMode != "text" && iconMode != "none" {
+		return options{}, false, fmt.Errorf("%s", tr("--icons 支持 emoji、text 或 none"))
+	}
+	presenter, err := newPresentationEngine(configuration, catalog)
+	if err != nil {
+		return options{}, false, err
+	}
+	if listRules {
+		printAppPresets(out, presets)
+		return options{}, true, nil
+	}
+	indexRequests, inputRoots, loadedRoots, autoIndex, err := splitIndexInputs(indexValues, flags.Args())
+	if err != nil {
+		return options{}, false, err
+	}
+	expression := ""
+	for _, value := range queries {
+		if expression == "" {
+			expression = value
+		} else {
+			expression = "(" + expression + ") (" + value + ")"
+		}
+	}
+	plan, err := newQueryPlan(expression, catalog, native)
+	if err != nil {
+		return options{}, false, err
+	}
+	plan.presentation = presenter
+	if plan.needsRoots() {
+		if len(inputRoots) == 0 && len(loadedRoots) > 0 {
+			plan.roots = loadedRoots
+		} else {
+			plan.roots, err = parseScanRoots(inputRoots, native.active())
+		}
 		if err != nil {
 			return options{}, false, err
 		}
-		root = filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(root, "~"), "/"))
 	}
-	findRoot := root
-	root, err = filepath.Abs(root)
+	opts := options{presentation: presenter, icons: iconMode, configFiles: configuration.Files, find: native, query: expression, plan: plan, catalog: catalog, explain: explain, startedAt: startedAt, ruleRoots: plan.roots}
+	opts.maxMemory = maximumMemory
+	opts.autoRefresh = autoRefresh
+	parsed, _ := parseListSearchWithRules(expression, catalog)
+	opts.apps = referencedRules(parsed.node)
+	loadedIndex := len(indexRequests) > 0
+	for _, request := range indexRequests {
+		loadedIndex = loadedIndex && request.existing
+	}
+	if loadedIndex {
+		// Explicit .fo roots define the boundary. Discover rule projects against
+		// the loaded inventory in the background, after the cached first screen.
+		opts.targets = append([]scanTarget(nil), loadedRoots...)
+		opts.directories = native.includesDirectories() || queryHasType(plan.node) && queryCouldMatchDirectory(plan.node)
+		for _, binding := range positiveBindings(plan.node) {
+			opts.directories = opts.directories || binding.rule.Entry == "directory" || binding.guard && binding.guardKind == "directory"
+		}
+	} else {
+		tasks, err := plan.resolve()
+		if err != nil {
+			return options{}, false, err
+		}
+		for _, task := range tasks {
+			opts.targets = append(opts.targets, task.target)
+			opts.directories = opts.directories || task.find.includesDirectories() || task.target.rule.Entry == "directory"
+		}
+	}
+
+	if len(opts.targets) > 0 {
+		opts.root, opts.findRoot = opts.targets[0].root, opts.targets[0].findRoot
+	}
+	if len(opts.targets) == 0 && len(plan.roots) > 0 {
+		opts.root, opts.findRoot = plan.roots[0].root, plan.roots[0].findRoot
+	}
+	if err := configureIndexOptions(&opts, indexRequests, autoIndex, inputRoots, args); err != nil {
+		return options{}, false, err
+	}
+	opts.collectExplicit = flags.Changed("collect")
+	if opts.collectExplicit {
+		opts.collectPath, err = resolveCollectPath(collectPath)
+	} else {
+		opts.collectPath, err = defaultCollectPath(startedAt)
+	}
 	if err != nil {
 		return options{}, false, err
+	}
+	configDirectory, err := os.UserConfigDir()
+	if err != nil {
+		return options{}, false, err
+	}
+	opts.previewStatePath = filepath.Join(configDirectory, "findo", "preview-window.json")
+	return opts, false, nil
+}
+
+func parseScanRoots(values []string, preserveFindSpelling bool) ([]scanTarget, error) {
+	if len(values) == 0 {
+		values = []string{"."}
+	}
+	var roots []scanTarget
+	seen := make(map[string]bool)
+	for _, value := range values {
+		if value == "" {
+			return nil, fmt.Errorf("%s", tr("扫描目录不能为空"))
+		}
+		if value == "~" || strings.HasPrefix(value, "~/") {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, err
+			}
+			value = filepath.Join(home, strings.TrimPrefix(strings.TrimPrefix(value, "~"), "/"))
+		}
+		root, err := canonicalDirectory(value)
+		if err != nil {
+			return nil, err
+		}
+		key := root
+		if preserveFindSpelling {
+			key += "\x00" + value
+		}
+		if !seen[key] {
+			seen[key] = true
+			roots = append(roots, scanTarget{root: root, findRoot: value})
+		}
+	}
+	return roots, nil
+}
+
+func canonicalDirectory(root string) (string, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
 	}
 	root, err = filepath.EvalSymlinks(root)
 	if err != nil {
-		return options{}, false, fmt.Errorf("无法访问目录：%w", err)
+		return "", fmt.Errorf(tr("无法访问目录：%w"), err)
 	}
 	info, err := os.Stat(root)
 	if err != nil {
-		return options{}, false, fmt.Errorf("无法访问目录：%w", err)
+		return "", fmt.Errorf(tr("无法访问目录：%w"), err)
 	}
 	if !info.IsDir() {
-		return options{}, false, fmt.Errorf("请指定目录：%s", root)
+		return "", fmt.Errorf(tr("请指定目录：%s"), root)
 	}
-	types, err := parseTypes(values)
-	if err != nil {
-		return options{}, false, err
+	return root, nil
+}
+
+func (opts options) scanLocation() string {
+	var roots []string
+	seen := map[string]bool{}
+	for _, target := range opts.targets {
+		if !seen[target.root] {
+			seen[target.root] = true
+			roots = append(roots, compactHomePath(target.root))
+		}
 	}
-	excludeTypes, err := parseTypes(excluded)
-	if err != nil {
-		return options{}, false, err
+	if opts.query != "" {
+		return fmt.Sprintf(tr("查询：%s · %d 个扫描目录"), opts.query, len(roots))
 	}
-	return options{root: root, filter: fileFilter{include: types, exclude: excludeTypes}, find: query, findRoot: findRoot}, false, nil
+	if len(roots) > 1 {
+		return fmt.Sprintf(tr("扫描根（%d）：%s"), len(roots), strings.Join(roots, " · "))
+	}
+	if len(roots) == 1 {
+		return roots[0]
+	}
+	return opts.root
 }
 
 // Run parses CLI arguments and runs the interactive cleaner.
@@ -122,20 +295,77 @@ func Run(args []string, out io.Writer) error {
 	if err != nil || done {
 		return err
 	}
+	if opts.explain {
+		if len(opts.indexRequests) > 0 {
+			for _, request := range opts.indexRequests {
+				fmt.Fprintf(out, "index: %s\n", request.path)
+				if request.existing {
+					fmt.Fprintln(out, "  state: load existing")
+				} else {
+					fmt.Fprintln(out, "  state: build new")
+				}
+				for _, root := range request.meta.Roots {
+					fmt.Fprintf(out, "  %s\n", root.Path)
+				}
+			}
+			_, err := fmt.Fprintf(out, "query: %s\n", opts.query)
+			return err
+		}
+		return opts.plan.explain(out)
+	}
 	if runtime.GOOS != "darwin" {
-		return fmt.Errorf("当前版本面向 macOS，使用系统废纸篓、Quick Look、Finder 和剪贴板")
+		return fmt.Errorf("%s", tr("当前版本面向 macOS，使用系统废纸篓、Quick Look、Finder 和剪贴板"))
+	}
+	restoreBudget := applyMemoryBudget(opts.maxMemory)
+	defer restoreBudget()
+	opts.paged = true
+	indexes, err := openIndexSession(opts)
+	if err != nil {
+		return err
+	}
+	defer indexes.Close()
+	if indexes != nil {
+		indexes.attach(&opts)
 	}
 	initial := newModel(opts)
 	defer initial.cancelScan()
 	defer initial.preview.Close()
+	// Start before discovery so changes during the first scan are reconciled.
+	if opts.autoRefresh {
+		initial.watcher, initial.watchError = newLiveWatcher(opts)
+	}
+	defer initial.watcher.Close()
+	if initial.watcher != nil && initial.opts.plan != nil {
+		// CLI validation resolves sources before the watcher exists. Discover
+		// them again under observation so that startup gap cannot hide a root.
+		initial.opts.plan.resolution = nil
+	}
 	final, err := tea.NewProgram(initial, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithOutput(out)).Run()
 	if result, ok := final.(model); ok {
 		result.cancelScan()
+		result.closePendingScanStore()
+		result.closeUndoJournals()
 		result.preview.Close()
+		result.watcher.Close()
+		_ = saveQueryHistory(result.opts.previewStatePath, result.queryHistory)
+		if result.viewCancel != nil {
+			result.viewCancel()
+		}
+		if command := result.saveStartupPreview(); command != nil {
+			command()
+		}
+		if result.rows != nil {
+			err = errors.Join(err, result.rows.Close())
+		}
 		_, printErr := fmt.Fprintln(out, result.cleanupSummary())
 		if err == nil {
 			err = printErr
 		}
+	}
+	initial.watcher.Close()
+	err = errors.Join(err, indexes.Close())
+	if indexes != nil {
+		err = errors.Join(err, indexes.printSummary(out))
 	}
 	return err
 }

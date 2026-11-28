@@ -5,6 +5,7 @@
 #import <AVKit/AVKit.h>
 #import <Cocoa/Cocoa.h>
 #import <Quartz/Quartz.h>
+#include <math.h>
 #include <unistd.h>
 
 @interface FCPreviewController
@@ -17,19 +18,49 @@
 @property(nonatomic) unsigned long long requestID;
 @property(nonatomic) BOOL shown;
 @property(nonatomic) BOOL closing;
+@property(nonatomic) BOOL updating;
+@property(nonatomic) BOOL hasWindowFrame;
+@property(nonatomic) BOOL spaceHeld;
+@property(nonatomic) NSRect windowFrame;
+@property(nonatomic, retain) NSValue *defaultQuickLookFrame;
+@property(nonatomic, retain) NSValue *defaultPlayerFrame;
 - (void)request:(NSDictionary *)message;
 - (BOOL)handleKey:(NSEvent *)event;
+- (void)sendListKey:(NSString *)key;
+- (BOOL)handleTitleBarDoubleClick:(NSEvent *)event;
+- (void)resetWindowFrame;
+- (void)restoreWindowFrame;
 - (void)closePreview;
 - (BOOL)isVideo;
+- (NSWindow *)activeWindow;
+- (void)rememberWindowFrame;
+- (void)keepPreviewOnTop;
+- (void)schedulePreviewOnTop;
 @end
 
 static FCPreviewController *FCController;
 
 static void FCKeepPreviewOnTop(NSWindow *window) {
-    window.level = NSFloatingWindowLevel;
-    window.hidesOnDeactivate = NO;
-    if ([window isKindOfClass:[NSPanel class]])
+    if ([window isKindOfClass:[NSPanel class]] && ![(NSPanel *)window isFloatingPanel])
         [(NSPanel *)window setFloatingPanel:YES];
+    if (window.level != NSFloatingWindowLevel)
+        window.level = NSFloatingWindowLevel;
+    if (window.hidesOnDeactivate)
+        window.hidesOnDeactivate = NO;
+}
+
+static NSScreen *FCScreenForFrame(NSRect frame) {
+    NSScreen *target = [NSScreen mainScreen];
+    CGFloat largestArea = 0;
+    for (NSScreen *screen in [NSScreen screens]) {
+        NSRect overlap = NSIntersectionRect(frame, screen.visibleFrame);
+        CGFloat area = overlap.size.width * overlap.size.height;
+        if (area > largestArea) {
+            target = screen;
+            largestArea = area;
+        }
+    }
+    return target;
 }
 
 static void FCEmit(NSDictionary *message) {
@@ -45,10 +76,36 @@ static NSString *FCListKey(NSEvent *event) {
     NSEventModifierFlags modifiers =
         event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
                                NSEventModifierFlagOption | NSEventModifierFlagShift);
-    if (modifiers == NSEventModifierFlagShift && event.keyCode == 5)
-        return @"G";
+    if (modifiers == NSEventModifierFlagShift) {
+        switch (event.keyCode) {
+        case 5:
+            return @"G";
+        case 38:
+            return @"J";
+        case 40:
+            return @"K";
+        case 123:
+            return @"shift+left";
+        case 124:
+            return @"shift+right";
+        case 125:
+            return @"shift+down";
+        case 126:
+            return @"shift+up";
+        case 115:
+            return @"shift+home";
+        case 119:
+            return @"shift+end";
+        default:
+            return nil;
+        }
+    }
     if (modifiers != 0)
         return nil;
+    NSString *characters = event.charactersIgnoringModifiers;
+    if (characters.length == 1 && [characters characterAtIndex:0] >= '0' &&
+        [characters characterAtIndex:0] <= '9')
+        return characters;
     switch (event.keyCode) {
     case 38:
         return @"j";
@@ -64,8 +121,12 @@ static NSString *FCListKey(NSEvent *event) {
         return @"a";
     case 31:
         return @"o";
+    case 7:
+        return @"x";
     case 8:
         return @"c";
+    case 16:
+        return @"y";
     case 1:
         return @"s";
     case 15:
@@ -98,6 +159,23 @@ static NSString *FCListKey(NSEvent *event) {
     }
 }
 
+static NSString *FCSelectingKey(NSString *key) {
+    if ([key hasPrefix:@"shift+"])
+        return key;
+    return @{
+        @"j" : @"shift+down",
+        @"k" : @"shift+up",
+        @"J" : @"shift+down",
+        @"K" : @"shift+up",
+        @"left" : @"shift+left",
+        @"right" : @"shift+right",
+        @"down" : @"shift+down",
+        @"up" : @"shift+up",
+        @"home" : @"shift+home",
+        @"end" : @"shift+end"
+    }[key];
+}
+
 // QLPreviewPanel itself cannot be subclassed. Handle local key events in
 // NSApplication before the media preview consumes Space or arrow keys.
 @interface FCPreviewApplication : NSApplication
@@ -105,7 +183,10 @@ static NSString *FCListKey(NSEvent *event) {
 
 @implementation FCPreviewApplication
 - (void)sendEvent:(NSEvent *)event {
-    if (event.type == NSEventTypeKeyDown && [FCController handleKey:event])
+    if ([FCController handleTitleBarDoubleClick:event])
+        return;
+    if ((event.type == NSEventTypeKeyDown || event.type == NSEventTypeKeyUp) &&
+        [FCController handleKey:event])
         return;
     [super sendEvent:event];
 }
@@ -134,15 +215,149 @@ static NSString *FCListKey(NSEvent *event) {
                                     repeats:YES];
 }
 - (NSDictionary *)event:(NSString *)type {
-    return @{
+    NSMutableDictionary *event = [@{
         @"type" : type,
         @"id" : @(self.requestID),
         @"path" : self.url.path ?: @"",
         @"mode" : self.mode ?: @"quicklook",
         @"pid" : @(getpid())
-    };
+    } mutableCopy];
+    if (self.hasWindowFrame) {
+        NSRect frame = self.windowFrame;
+        event[@"frame"] = @{
+            @"x" : @(frame.origin.x),
+            @"y" : @(frame.origin.y),
+            @"width" : @(frame.size.width),
+            @"height" : @(frame.size.height)
+        };
+    }
+    return [event autorelease];
+}
+- (NSWindow *)activeWindow {
+    return [self.mode isEqualToString:@"player"] ? self.playerWindow : self.panel;
+}
+- (BOOL)handleTitleBarDoubleClick:(NSEvent *)event {
+    if (self.closing || !self.shown ||
+        (event.type != NSEventTypeLeftMouseDown && event.type != NSEventTypeLeftMouseUp) ||
+        event.clickCount != 2)
+        return NO;
+    NSWindow *window = [self activeWindow];
+    if (event.window != window)
+        return NO;
+    NSPoint point = event.locationInWindow;
+    CGFloat titleBottom = NSMaxY(window.contentLayoutRect);
+    NSButton *closeButton = [window standardWindowButton:NSWindowCloseButton];
+    if (closeButton) {
+        NSRect button = [closeButton convertRect:closeButton.bounds toView:nil];
+        CGFloat topInset = NSHeight(window.frame) - NSMaxY(button);
+        titleBottom = MIN(titleBottom, NSMinY(button) - topInset);
+    }
+    NSRect title = NSMakeRect(0, titleBottom, NSWidth(window.frame), NSHeight(window.frame) - titleBottom);
+    if (!NSPointInRect(point, title))
+        return NO;
+    NSWindowButton buttons[] = {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton};
+    for (NSInteger index = 0; index < 3; index++) {
+        NSButton *button = [window standardWindowButton:buttons[index]];
+        if (button && !button.isHidden && NSPointInRect(point, [button convertRect:button.bounds toView:nil]))
+            return NO;
+    }
+    if (event.type == NSEventTypeLeftMouseDown)
+        [self resetWindowFrame];
+    return YES;
+}
+- (void)resetWindowFrame {
+    NSValue *defaultFrame =
+        [self.mode isEqualToString:@"player"] ? self.defaultPlayerFrame : self.defaultQuickLookFrame;
+    if (!defaultFrame)
+        return;
+    NSWindow *window = [self activeWindow];
+    NSRect frame = defaultFrame.rectValue;
+    self.updating = YES;
+    [window setFrame:[window constrainFrameRect:frame toScreen:FCScreenForFrame(frame)] display:YES];
+    [self rememberWindowFrame];
+    self.updating = NO;
+    FCKeepPreviewOnTop(window);
+    FCEmit([self event:@"frame"]);
+}
+- (void)keepPreviewOnTop {
+    NSWindow *window = [self activeWindow];
+    if (self.shown && !self.closing && window.isVisible)
+        FCKeepPreviewOnTop(window);
+}
+- (void)schedulePreviewOnTop {
+    // Quick Look may reset its panel's level during resizing or deactivation.
+    // Apply our policy after AppKit finishes handling the current transition.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self keepPreviewOnTop];
+    });
+}
+- (void)applicationDidResignActive:(NSNotification *)notification {
+    self.spaceHeld = NO;
+    [self schedulePreviewOnTop];
+}
+- (void)windowDidResignKey:(NSNotification *)notification {
+    if (notification.object == [self activeWindow]) {
+        self.spaceHeld = NO;
+        [self schedulePreviewOnTop];
+    }
+}
+- (void)windowDidEndLiveResize:(NSNotification *)notification {
+    if (notification.object == [self activeWindow]) {
+        [self rememberWindowFrame];
+        FCEmit([self event:@"frame"]);
+        [self schedulePreviewOnTop];
+    }
+}
+- (BOOL)windowShouldZoom:(NSWindow *)window toFrame:(NSRect)frame {
+    if (window == [self activeWindow]) {
+        self.windowFrame = frame;
+        self.hasWindowFrame = YES;
+    }
+    return YES;
+}
+- (void)rememberWindowFrame {
+    NSWindow *window = [self activeWindow];
+    if (window.isVisible) {
+        self.windowFrame = window.frame;
+        self.hasWindowFrame = YES;
+    }
+}
+- (void)restoreWindowFrame {
+    NSWindow *window = [self activeWindow];
+    if (!self.shown || self.closing || self.updating || !self.hasWindowFrame || !window.isVisible ||
+        window.inLiveResize || ([NSEvent pressedMouseButtons] & 1) != 0 ||
+        NSEqualRects(window.frame, self.windowFrame))
+        return;
+    self.updating = YES;
+    [window setFrame:[window constrainFrameRect:self.windowFrame toScreen:FCScreenForFrame(self.windowFrame)]
+             display:YES];
+    [self rememberWindowFrame];
+    self.updating = NO;
+    FCEmit([self event:@"frame"]);
+}
+- (void)windowFrameChanged:(NSNotification *)notification {
+    if (self.shown && !self.closing && !self.updating && notification.object == [self activeWindow]) {
+        if ([self activeWindow].inLiveResize || ([NSEvent pressedMouseButtons] & 1) != 0) {
+            [self rememberWindowFrame];
+            FCEmit([self event:@"frame"]);
+        } else {
+            // Content loading can resize Quick Look after reloadData returns.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self restoreWindowFrame];
+            });
+        }
+    }
+}
+- (void)windowDidMove:(NSNotification *)notification {
+    [self windowFrameChanged:notification];
+}
+- (void)windowDidResize:(NSNotification *)notification {
+    [self windowFrameChanged:notification];
 }
 - (void)checkVisibility:(NSTimer *)timer {
+    // Also repair later Quick Look changes without changing keyboard focus.
+    [self keepPreviewOnTop];
+    [self restoreWindowFrame];
     BOOL visible = self.panel.isVisible || self.playerWindow.isVisible;
     if (self.shown && !self.closing && !visible)
         [self closePreview];
@@ -158,10 +373,23 @@ static NSString *FCListKey(NSEvent *event) {
     NSString *path = message[@"path"];
     if (![message[@"type"] isEqualToString:@"show"] || ![path isKindOfClass:[NSString class]])
         return;
+    if (self.shown && !self.updating)
+        [self restoreWindowFrame];
+    if (!self.hasWindowFrame && [message[@"frame"] isKindOfClass:[NSDictionary class]]) {
+        NSDictionary *frame = message[@"frame"];
+        NSRect rect = NSMakeRect([frame[@"x"] doubleValue], [frame[@"y"] doubleValue],
+                                 [frame[@"width"] doubleValue], [frame[@"height"] doubleValue]);
+        if (isfinite(rect.origin.x) && isfinite(rect.origin.y) && isfinite(rect.size.width) &&
+            isfinite(rect.size.height) && rect.size.width > 0 && rect.size.height > 0) {
+            self.windowFrame = rect;
+            self.hasWindowFrame = YES;
+        }
+    }
     self.url = [NSURL fileURLWithPath:path];
     self.mode = [message[@"mode"] isEqualToString:@"player"] ? @"player" : @"quicklook";
     BOOL activate = !self.shown;
     BOOL hadKeyWindow = self.panel.isKeyWindow || self.playerWindow.isKeyWindow;
+    self.updating = YES;
     @try {
         if ([self.mode isEqualToString:@"player"]) {
             [self.panel orderOut:nil];
@@ -213,6 +441,19 @@ static NSString *FCListKey(NSEvent *event) {
             [self.panel refreshCurrentPreviewItem];
             FCKeepPreviewOnTop(self.panel);
         }
+        NSWindow *window = [self activeWindow];
+        if ([self.mode isEqualToString:@"player"]) {
+            if (!self.defaultPlayerFrame)
+                self.defaultPlayerFrame = [NSValue valueWithRect:window.frame];
+        } else if (!self.defaultQuickLookFrame) {
+            self.defaultQuickLookFrame = [NSValue valueWithRect:window.frame];
+        }
+        if (self.hasWindowFrame) {
+            [window setFrame:[window constrainFrameRect:self.windowFrame
+                                               toScreen:FCScreenForFrame(self.windowFrame)]
+                     display:YES];
+        }
+        [self rememberWindowFrame];
         self.shown = YES;
         if (activate)
             [NSApp activateIgnoringOtherApps:YES];
@@ -228,6 +469,8 @@ static NSString *FCListKey(NSEvent *event) {
             [self request:fallback];
             [fallback release];
         }
+    } @finally {
+        self.updating = NO;
     }
 }
 - (NSInteger)numberOfPreviewItemsInPreviewPanel:(QLPreviewPanel *)panel {
@@ -249,29 +492,46 @@ static NSString *FCListKey(NSEvent *event) {
     return NSZeroRect;
 }
 - (BOOL)handleKey:(NSEvent *)event {
-    if (self.closing || !self.shown || event.type != NSEventTypeKeyDown)
+    if (self.closing || !self.shown)
         return NO;
     NSEventModifierFlags modifiers =
         event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
                                NSEventModifierFlagOption | NSEventModifierFlagShift);
+    if (event.keyCode == 49) {
+        if (event.type == NSEventTypeKeyUp && self.spaceHeld) {
+            self.spaceHeld = NO;
+            return YES;
+        }
+        if (event.type == NSEventTypeKeyDown && modifiers == 0) {
+            if (!event.isARepeat) {
+                self.spaceHeld = YES;
+                [self sendListKey:@"space"];
+            }
+            return YES;
+        }
+    }
+    if (event.type != NSEventTypeKeyDown)
+        return NO;
     if ((modifiers == NSEventModifierFlagCommand && (event.keyCode == 13 || event.keyCode == 12)) ||
-        (modifiers == 0 && (event.keyCode == 49 || event.keyCode == 53 || event.keyCode == 35))) {
+        (modifiers == 0 && (event.keyCode == 53 || event.keyCode == 35 || event.keyCode == 12))) {
         [self closePreview];
         return YES;
     }
     NSString *key = FCListKey(event);
     if (key) {
+        NSString *selectingKey = FCSelectingKey(key);
+        if (self.spaceHeld && selectingKey) {
+            key = selectingKey;
+        }
         // Hold-to-repeat is useful for navigation, but must never repeatedly
         // delete files or keep toggling selection after a single key press.
-        BOOL navigation = [@[
-            @"j", @"k", @"up", @"down", @"left", @"right", @"pgup", @"pgdown", @"home", @"end", @"g", @"G"
-        ] containsObject:key];
+        BOOL navigation =
+            selectingKey != nil || [@[
+                @"j", @"k", @"up", @"down", @"left", @"right", @"pgup", @"pgdown", @"home", @"end", @"g", @"G"
+            ] containsObject:key];
         if (event.isARepeat && !navigation)
             return YES;
-        NSMutableDictionary *message = [[self event:@"key"] mutableCopy];
-        message[@"key"] = key;
-        FCEmit(message);
-        [message release];
+        [self sendListKey:key];
         return YES;
     }
     if (modifiers != 0)
@@ -287,12 +547,19 @@ static NSString *FCListKey(NSEvent *event) {
     }
     return NO;
 }
+- (void)sendListKey:(NSString *)key {
+    NSMutableDictionary *message = [[self event:@"key"] mutableCopy];
+    message[@"key"] = key;
+    FCEmit(message);
+    [message release];
+}
 - (void)windowWillClose:(NSNotification *)notification {
     [self closePreview];
 }
 - (void)closePreview {
     if (self.closing)
         return;
+    [self restoreWindowFrame];
     self.closing = YES;
     [self.playerView.player pause];
     [self.panel orderOut:nil];

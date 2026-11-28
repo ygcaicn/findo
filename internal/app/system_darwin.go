@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -21,6 +22,31 @@ func systemTrash(paths []string) trashResult {
 	return decodeTrashResult(paths, output)
 }
 
+func systemMoveFile(source, destination string) error {
+	output, err := nativeFileOperation([]nativeMoveRequest{{Source: source, Destination: destination}}, true)
+	if err != nil {
+		return err
+	}
+	var records []struct {
+		OK     bool   `json:"ok"`
+		Exists bool   `json:"exists"`
+		Error  string `json:"error"`
+	}
+	if err := json.Unmarshal(output, &records); err != nil {
+		return fmt.Errorf(tr("无法读取文件移动结果：%w"), err)
+	}
+	if len(records) != 1 {
+		return fmt.Errorf("%s", tr("文件移动结果不完整，请检查原位置和收集目录"))
+	}
+	if records[0].OK {
+		return nil
+	}
+	if records[0].Exists {
+		return fmt.Errorf("%w：%s", os.ErrExist, records[0].Error)
+	}
+	return fmt.Errorf(tr("移动失败：%s"), records[0].Error)
+}
+
 func decodeTrashResult(paths []string, output []byte) trashResult {
 	var records []struct {
 		OK        bool   `json:"ok"`
@@ -28,10 +54,10 @@ func decodeTrashResult(paths []string, output []byte) trashResult {
 		TrashPath string `json:"trashPath"`
 	}
 	if err := json.Unmarshal(output, &records); err != nil {
-		return failedBatch(paths, fmt.Errorf("无法读取废纸篓操作结果，请重新扫描核实：%w", err))
+		return failedBatch(paths, fmt.Errorf(tr("无法读取废纸篓操作结果，请重新扫描核实：%w"), err))
 	}
 	if len(records) != len(paths) {
-		return failedBatch(paths, fmt.Errorf("废纸篓操作结果不完整，请重新扫描核实"))
+		return failedBatch(paths, fmt.Errorf("%s", tr("废纸篓操作结果不完整，请重新扫描核实")))
 	}
 	result := trashResult{trashPaths: make(map[string]string)}
 	for index, record := range records {
@@ -41,7 +67,7 @@ func decodeTrashResult(paths []string, output []byte) trashResult {
 		} else {
 			detail := record.Error
 			if detail == "" {
-				detail = "系统未能移入废纸篓"
+				detail = tr("系统未能移入废纸篓")
 			}
 			result.failures = append(result.failures, fileFailure{paths[index], fmt.Errorf("%s", detail)})
 		}
@@ -57,10 +83,10 @@ func failedBatch(paths []string, err error) trashResult {
 	return result
 }
 
-func systemRestore(items []trashedFile) restoreResult {
+func systemRestore(items []movedFile) restoreResult {
 	requests := make([]nativeMoveRequest, 0, len(items))
 	for _, item := range items {
-		requests = append(requests, nativeMoveRequest{Source: item.trashPath, Destination: item.path})
+		requests = append(requests, nativeMoveRequest{Source: item.storedPath, Destination: item.path})
 	}
 	output, err := nativeFileOperation(requests, true)
 	var records []struct {
@@ -71,7 +97,7 @@ func systemRestore(items []trashedFile) restoreResult {
 		err = json.Unmarshal(output, &records)
 	}
 	if err == nil && len(records) != len(items) {
-		err = fmt.Errorf("恢复结果不完整，请检查原位置和废纸篓")
+		err = fmt.Errorf("%s", tr("恢复结果不完整，请检查原位置和废纸篓"))
 	}
 	var result restoreResult
 	for i, item := range items {
@@ -84,8 +110,17 @@ func systemRestore(items []trashedFile) restoreResult {
 			continue
 		}
 		result.items = append(result.items, item)
-		if info, statErr := os.Lstat(item.path); statErr == nil && info.Mode().IsRegular() {
-			result.restored = append(result.restored, fileEntry{path: item.path, name: info.Name(), size: info.Size(), modified: info.ModTime(), info: info})
+		if info, statErr := os.Lstat(item.path); statErr == nil && (info.Mode().IsRegular() || info.IsDir()) {
+			entry := item.entry
+			entry.path, entry.name, entry.info = item.path, info.Name(), info
+			entry.size, entry.modified = info.Size(), info.ModTime()
+			if info.IsDir() {
+				entry.size = item.size
+				if size, modified, err := measureDirectory(context.Background(), item.path); err == nil {
+					entry.size, entry.modified = size, modified
+				}
+			}
+			result.restored = append(result.restored, entry)
 		}
 	}
 	return result

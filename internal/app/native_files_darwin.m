@@ -28,6 +28,8 @@ static char *FCMoveFiles(const char *json, BOOL restore) {
                 }
                 [results addObject:@{
                     @"ok" : @(ok),
+                    @"exists" : @((BOOL)(!ok && [error.domain isEqualToString:NSCocoaErrorDomain] &&
+                                         error.code == NSFileWriteFileExistsError)),
                     @"trashPath" : trashURL.path ?: @"",
                     @"error" : error.localizedDescription ?: @""
                 }];

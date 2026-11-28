@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"os"
 
-	"fileclean/internal/app"
+	"findo/internal/app"
 )
 
 func main() {
 	if err := app.Run(os.Args[1:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "fileclean:", err)
+		fmt.Fprintln(os.Stderr, "findo:", err)
 		os.Exit(1)
 	}
 }

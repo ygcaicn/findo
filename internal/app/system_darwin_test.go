@@ -22,13 +22,13 @@ func TestDecodePartialTrashResult(t *testing.T) {
 
 // Opt-in integration test: only files created by this test go to the real Trash.
 func TestNativeTrashIntegration(t *testing.T) {
-	if os.Getenv("FILECLEAN_TEST_TRASH") != "1" {
-		t.Skip("set FILECLEAN_TEST_TRASH=1 to test the macOS Trash with temporary files")
+	if os.Getenv("FINDO_TEST_TRASH") != "1" {
+		t.Skip("set FINDO_TEST_TRASH=1 to test the macOS Trash with temporary files")
 	}
 	root := t.TempDir()
 	files := []fileEntry{
-		writeFixture(t, root, "fileclean-test 空格 ' \" $ ` ;\n.txt", "temporary fixture"),
-		writeFixture(t, root, "nested/fileclean-test.txt", "temporary fixture"),
+		writeFixture(t, root, "findo-test 空格 ' \" $ ` ;\n.txt", "temporary fixture"),
+		writeFixture(t, root, "nested/findo-test.txt", "temporary fixture"),
 	}
 	result := moveToTrash(files)
 	if len(result.removed) != 2 || len(result.failures) != 0 {

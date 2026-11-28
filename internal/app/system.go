@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,21 +15,49 @@ type fileFailure struct {
 
 type trashResult struct {
 	removed    []string
+	missing    []string
 	failures   []fileFailure
 	sizes      map[string]int64
 	trashPaths map[string]string
-	items      []trashedFile
+	items      []movedFile
 }
 
-func validateForTrash(entry fileEntry) (os.FileInfo, error) {
+func (failure fileFailure) isMissing() bool {
+	// The source can disappear before validation or during the native move.
+	// Lstat also keeps dangling symlinks distinct from missing files.
+	_, err := os.Lstat(failure.path)
+	return os.IsNotExist(failure.err) || os.IsNotExist(err)
+}
+
+func (r *trashResult) addFailure(failure fileFailure) {
+	if failure.isMissing() {
+		r.missing = append(r.missing, failure.path)
+	} else {
+		r.failures = append(r.failures, failure)
+	}
+}
+
+func validateForMove(entry fileEntry) (os.FileInfo, error) {
 	current, err := os.Lstat(entry.path)
 	if err != nil {
 		return nil, err
 	}
-	if !current.Mode().IsRegular() || entry.info == nil || !os.SameFile(entry.info, current) {
-		return nil, fmt.Errorf("文件已被替换或类型已变化，请按 r 重新扫描")
+	if entry.info == nil || (!current.Mode().IsRegular() && !current.IsDir()) ||
+		current.IsDir() != entry.info.IsDir() || !sameFileInfo(entry.info, current) {
+		return nil, fmt.Errorf("%s", tr("文件已被替换或类型已变化，请按 r 重新扫描"))
 	}
 	return current, nil
+}
+
+func moveEntrySize(entry fileEntry, info os.FileInfo) (int64, error) {
+	if !info.IsDir() {
+		return info.Size(), nil
+	}
+	size, _, err := measureDirectory(context.Background(), entry.path)
+	if err == nil {
+		_, err = validateForMove(entry)
+	}
+	return size, err
 }
 
 func moveToTrash(files []fileEntry) trashResult {
@@ -38,34 +67,59 @@ func moveToTrash(files []fileEntry) trashResult {
 		end := min(start+100, len(files))
 		var paths []string
 		sizes := make(map[string]int64)
+		entries := make(map[string]fileEntry)
 		for _, entry := range files[start:end] {
-			info, err := validateForTrash(entry)
+			info, err := validateForMove(entry)
 			if err != nil {
-				result.failures = append(result.failures, fileFailure{entry.path, err})
+				result.addFailure(fileFailure{entry.path, err})
+				continue
+			}
+			size, err := moveEntrySize(entry, info)
+			if err != nil {
+				result.addFailure(fileFailure{entry.path, err})
 				continue
 			}
 			paths = append(paths, entry.path)
-			sizes[entry.path] = info.Size()
+			sizes[entry.path] = size
+			entries[entry.path] = entry
 		}
 		if len(paths) == 0 {
 			continue
 		}
-		batch := systemTrash(paths)
+		valid := paths[:0]
+		for _, path := range paths {
+			if _, err := validateForMove(entries[path]); err != nil {
+				result.addFailure(fileFailure{path, err})
+			} else {
+				valid = append(valid, path)
+			}
+		}
+		if len(valid) == 0 {
+			continue
+		}
+		batch := systemTrash(valid)
 		result.removed = append(result.removed, batch.removed...)
 		for _, path := range batch.removed {
 			result.sizes[path] = sizes[path]
 			if trashPath := batch.trashPaths[path]; trashPath != "" {
 				info, _ := os.Lstat(trashPath)
-				result.items = append(result.items, trashedFile{path: path, trashPath: trashPath, size: sizes[path], info: info})
+				result.items = append(result.items, movedFile{path: path, storedPath: trashPath, size: sizes[path], info: info, entry: entries[path]})
 			}
 		}
-		result.failures = append(result.failures, batch.failures...)
+		for _, failure := range batch.failures {
+			result.addFailure(failure)
+		}
 	}
 	return result
 }
 
 func revealFile(path string) error {
 	output, err := exec.Command("/usr/bin/open", "-R", path).CombinedOutput()
+	return commandError(err, output)
+}
+
+func openFile(path string) error {
+	output, err := exec.Command("/usr/bin/open", path).CombinedOutput()
 	return commandError(err, output)
 }
 

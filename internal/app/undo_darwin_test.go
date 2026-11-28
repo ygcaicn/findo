@@ -9,11 +9,11 @@ import (
 )
 
 func TestNativeUndoIntegration(t *testing.T) {
-	if os.Getenv("FILECLEAN_TEST_TRASH") != "1" {
-		t.Skip("set FILECLEAN_TEST_TRASH=1 to test Trash and undo with temporary fixtures")
+	if os.Getenv("FINDO_TEST_TRASH") != "1" {
+		t.Skip("set FINDO_TEST_TRASH=1 to test Trash and undo with temporary fixtures")
 	}
 	root := t.TempDir()
-	a := writeFixture(t, root, "fileclean undo 中文 ' $\n.txt", "restore original data")
+	a := writeFixture(t, root, "findo undo 中文 ' $\n.txt", "restore original data")
 	b := writeFixture(t, root, "nested/second.txt", "restore nested file")
 	deleted := moveToTrash([]fileEntry{a, b})
 	if len(deleted.failures) > 0 || len(deleted.items) != 2 {
@@ -36,7 +36,7 @@ func TestNativeUndoIntegration(t *testing.T) {
 	if err := os.Remove(a.path); err != nil {
 		t.Fatal(err)
 	}
-	retry := restoreFiles([]trashedFile{partial.failures[0].item})
+	retry := restoreFiles([]movedFile{partial.failures[0].item})
 	if len(retry.items) != 1 || len(retry.failures) != 0 {
 		t.Fatalf("retry failed: %+v", retry)
 	}

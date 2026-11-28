@@ -33,7 +33,7 @@ func nativeFileOperation(requests []nativeMoveRequest, restore bool) ([]byte, er
 		output = C.FCTrashFilesJSON(input)
 	}
 	if output == nil {
-		return nil, fmt.Errorf("无法读取系统文件操作结果")
+		return nil, fmt.Errorf("%s", tr("无法读取系统文件操作结果"))
 	}
 	defer C.free(unsafe.Pointer(output))
 	return []byte(C.GoString(output)), nil

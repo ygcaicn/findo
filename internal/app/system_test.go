@@ -37,13 +37,13 @@ func TestTrashRejectsReplacedFileDirectoryAndSymlink(t *testing.T) {
 	}
 }
 
-func TestTrashRejectsMissingFile(t *testing.T) {
+func TestTrashSkipsMissingFile(t *testing.T) {
 	entry := writeFixture(t, t.TempDir(), "gone", "data")
 	if err := os.Remove(entry.path); err != nil {
 		t.Fatal(err)
 	}
 	result := moveToTrash([]fileEntry{entry})
-	if len(result.removed) != 0 || len(result.failures) != 1 {
+	if len(result.removed) != 0 || len(result.failures) != 0 || len(result.missing) != 1 || result.missing[0] != entry.path || len(result.items) != 0 {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 }
@@ -53,7 +53,7 @@ func TestTrashValidationUsesCurrentFileSize(t *testing.T) {
 	if err := os.WriteFile(entry.path, []byte("a larger file after scanning"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	info, err := validateForTrash(entry)
+	info, err := validateForMove(entry)
 	if err != nil || info.Size() != 28 || entry.size != 3 {
 		t.Fatalf("validation must read the latest size: info=%v err=%v", info, err)
 	}

@@ -2,6 +2,8 @@ package app
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -113,6 +115,74 @@ func TestPartialTrashFailureRetainsFailedFiles(t *testing.T) {
 	}
 	if !strings.Contains(m.status, "失败 1") {
 		t.Fatalf("status = %q", m.status)
+	}
+}
+
+func TestMissingTrashTargetIsPrunedAndKeepsNoticeInPreview(t *testing.T) {
+	for _, last := range []bool{false, true} {
+		t.Run(fmt.Sprint("last=", last), func(t *testing.T) {
+			m := fixtureModel(t)
+			if last {
+				m.files = m.files[:1]
+				m.rebuildVisible("")
+			}
+			missing := m.files[0].path
+			m.selected[missing] = true
+			m = press(m, runes("p"))
+			process := &previewProcess{}
+			m.previewProcess = process
+			m.trashedCount, m.trashedBytes = 2, 100
+			if err := os.Remove(missing); err != nil {
+				t.Fatal(err)
+			}
+			m.trashing = true
+			next, _ := m.Update(moveToTrash(m.trashTargets()))
+			m = next.(model)
+			if m.trashing || m.statusErr || len(m.selected) != 0 || !strings.Contains(m.status, "不存在") {
+				t.Fatalf("missing file must be pruned with a quiet notice: %+v", m)
+			}
+			if m.trashedCount != 2 || m.trashedBytes != 100 || len(m.undoSteps) != 0 {
+				t.Fatal("missing files must not change cleanup totals or undo history")
+			}
+			if last {
+				if len(m.files) != 0 || len(m.visible) != 0 || m.previewOpen {
+					t.Fatal("missing last file must leave an empty list and close preview")
+				}
+				return
+			}
+			if len(m.files) != 2 || !m.previewOpen || m.previewPath != m.files[0].path {
+				t.Fatal("preview must follow the next remaining file")
+			}
+			next, _ = m.Update(previewEvent{Type: "ready", ID: m.previewID, Path: m.previewPath, Mode: "quicklook", process: process})
+			m = next.(model)
+			if !strings.Contains(m.status, "不存在") || m.statusErr {
+				t.Fatal("automatic preview readiness must not erase the missing-file notice")
+			}
+			m = press(m, runes("j"))
+			if m.statusNotice || strings.Contains(m.status, "不存在") {
+				t.Fatal("the next action must resume normal preview status updates")
+			}
+		})
+	}
+}
+
+func TestMixedTrashResultCountsOnlySuccessfulMoves(t *testing.T) {
+	m := fixtureModel(t)
+	m.toggleAllVisible()
+	moved, missing, failed := m.files[0], m.files[1], m.files[2]
+	m.applyTrashResult(trashResult{
+		removed: []string{moved.path}, missing: []string{missing.path},
+		failures: []fileFailure{{failed.path, errors.New("denied")}},
+		items:    []movedFile{{path: moved.path, size: moved.size}},
+	})
+	if len(m.files) != 1 || m.files[0].path != failed.path || len(m.selected) != 1 || !m.selected[failed.path] {
+		t.Fatal("only the failed target must remain in the list and selection")
+	}
+	if m.trashedCount != 1 || m.trashedBytes != moved.size || len(m.undoSteps) != 1 || len(m.undoSteps[0]) != 1 {
+		t.Fatal("only successful moves must count toward cleanup and undo")
+	}
+	if !m.statusErr || !strings.Contains(m.status, "失败 1") || !strings.Contains(m.status, "不存在") {
+		t.Fatalf("real failures and missing files must be reported separately: %s", m.status)
 	}
 }
 

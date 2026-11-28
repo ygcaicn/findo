@@ -1,52 +1,156 @@
-# fileclean
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="findo — 让软件、Agent 产生的垃圾无处遁形，让有价值的文件一直被记得。" width="100%">
+</p>
 
-macOS 文件清理 CLI / TUI，主体使用 Go，原生预览和废纸篓操作通过少量 Objective-C 桥接系统接口。
+<p align="center">
+  <strong>让软件、Agent 产生的垃圾无处遁形，<br>让有价值的文件一直被记得。</strong><br><br>
+  极快响应 · 低资源占用 · 千万级列表流畅操作<br>
+  原生 preview，极致体验 · 操作友好 · 免费开源<br>
+  查找、预览、选择、清理、收集，把文件整理接进你的 macOS 终端工作流。
+</p>
 
-递归扫描文件，默认按大小从大到小排序。支持 `find` 查询、扩展名包含 / 排除、键盘和鼠标操作、原生 Quick Look、移入废纸篓，以及最多 100 步撤回。
+<p align="center">
+  <a href="https://github.com/ygcaicn/findo/actions/workflows/ci.yml"><img src="https://github.com/ygcaicn/findo/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/ygcaicn/findo/releases"><img src="https://img.shields.io/github/v/release/ygcaicn/findo?color=5bba9b" alt="GitHub Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black" alt="macOS 14+">
+</p>
 
-## 构建与运行
+<p align="center">
+  简体中文 · <a href="README.en.md">English</a> · <a href="docs/usage.md">完整用法</a> · <a href="https://github.com/ygcaicn/findo/releases">下载</a>
+</p>
 
-需要 Go 1.24+ 和 Xcode Command Line Tools。预编译文件运行时不需要开发工具。
+findo 是面向 macOS 的文件查找 CLI / TUI。用查询表达式或原生 `find` 参数找到文件，在按大小排序的列表里打开 Quick Look、连续选择，再移入废纸篓或收集到一个目录。键盘、鼠标和原生预览面板共享操作，最多可撤回本次运行中的 100 步移动。
+
+软件和 Agent 工作流留下的缓存、依赖与构建产物，用查询和规则集中找出来；有价值的图片、文档与视频，边预览边筛选，收集到明确的位置。可复用的索引，让下次查找有迹可循。
+
+## 为什么用 findo
+
+- **快，而且轻**：后台渐进扫描、筛选与排序，界面只绘制视口；面向千万级文件列表设计，保持导航、输入和选择流畅。
+- **1000 万条记录也能流畅交互**：本机合成数据基准中，移动＋删除结果更新＋视口生成 P95 为 **0.350 ms**，列表 Go 存活堆约 **79.44 MiB**。测量不含完整磁盘扫描、终端绘制或整个进程 RSS，详见[性能报告](docs/performance.md)。
+- **免费，没有功能付费门槛**：MIT 开源，自由使用、修改和分发。
+- **操作友好**：键盘和鼠标都能用，支持连续选择、点击排序、搜索历史与会话内撤回，常用操作无需离开列表。
+- **原生 preview，极致体验**：直接使用 macOS Quick Look，视频可切换原生播放器。预览置顶，浏览、连续选择、收集、清理与撤回都能在面板内完成，并与终端列表同步。
+- **按条件找到目标**：多目录、大小、时间、类型、正则、布尔表达式，以及原生 `find` 条件。
+- **认识开发项目**：内置 `node_modules`、Python 虚拟环境、Rust / Swift / Xcode / Gradle 构建产物等规则，按目录汇总大小。
+- **整理成一组**：`c` 把所选文件移动到收集目录，同名自动编号；`d` 移入系统废纸篓，`u` 按操作顺序撤回。
+- **复用扫描结果**：可选 `.fo` 索引与首屏缓存，可选 FSEvents 自动刷新；大列表在后台扫描、筛选和排序。
+- **按习惯定制**：YAML / JSON 规则、外部 resolver、标签与图标；支持简体中文、繁体中文和英文。
+
+## 安装
+
+支持 **macOS 14+，Apple Silicon / Intel**。Homebrew 和 GitHub 安装使用预编译包，运行时无需 Go 或 Xcode。
+
+### Homebrew
 
 ```sh
-make build
-./bin/fileclean ~/Downloads
-./bin/fileclean ~/Downloads --exclude jpg,png,heic
-./bin/fileclean . -type f -iname '*.mov' -size +100M
-./bin/fileclean . \( -name '*.zip' -o -name '*.dmg' \) --exclude dmg
+brew tap ygcaicn/findo https://github.com/ygcaicn/findo
+brew install ygcaicn/findo/findo
 ```
 
-`--include '*'` 是默认值，`--exclude` 优先。`-t` / `--type` 是 `--include` 的别名；`find` 的 `-type f` 则是文件类型条件。查询表达式中的通配符和括号需按 shell 规则引用或转义。
+升级：`brew update && brew upgrade ygcaicn/findo/findo`。
 
-## 操作
+### curl / GitHub Releases
 
-| 按键 / 鼠标 | 操作 |
+```sh
+curl -fsSL https://github.com/ygcaicn/findo/releases/latest/download/install.sh | sh
+```
+
+自动选择 CPU 架构，下载固定版本的 Release 并校验 SHA-256，默认安装到 `~/.local/bin/findo`，无需 `sudo`。首次使用可将其加入 PATH：
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+findo --version
+```
+
+将上面的 `export` 写入 `~/.zshrc` 可长期生效。指定版本、安装目录、手动下载与卸载见[安装说明](docs/installation.md)。
+
+### 源码安装
+
+需要 Go 1.24+ 和 Xcode Command Line Tools（`xcode-select --install`）。
+
+```sh
+git clone https://github.com/ygcaicn/findo.git
+cd findo
+make build
+./bin/findo ~/Downloads
+
+# 安装到 Go bin 目录，通常为 ~/go/bin；需将该目录加入 PATH
+make install
+```
+
+源码包含 Objective-C 桥接和 SQLite，构建必须启用 cgo；Makefile 已设置 `CGO_ENABLED=1`。
+
+## 一分钟上手
+
+```sh
+# 浏览下载目录，默认按大小从大到小排序
+findo ~/Downloads
+
+# 找到超过 1 GiB、修改已超过 7 天的视频或 PDF
+findo ~/Downloads -q '(match:*.mp4 or match:*.pdf) size:+1G mtime:+7d'
+
+# 找出项目依赖和 Python 虚拟环境
+findo ~/Program -q 'rule:node_modules or rule:venv'
+
+# 跨目录筛选图片和文档；按 c 才会移动到收集目录
+findo ~/Downloads ~/Documents -q 'rule:photo or rule:doc' -c ~/Desktop/collection
+
+# 原生 find 条件；--explain 只查看查询计划，不进入交互界面
+findo ~/Downloads -type f -iname '*.mov' -size +100M --explain
+
+# 保存 / 复用索引；加 --auto-refresh 开启文件变更监听
+findo ~/Program --index --auto-refresh
+```
+
+进入列表后按 `/` 输入过滤条件，例如 `size:+500M !backup`。启动与列表共用表达式语法：空格表示 AND，`or`、`!` 和括号可组合条件；`match:` 是通配符，`re:` 是正则，裸词是完整路径子串。列表搜索只过滤已扫描项，`rule:` 不会增加扫描范围。
+
+## 常用操作
+
+| 按键 | 操作 |
 | --- | --- |
-| `j` / `k`、上下键 | 移动光标 |
+| `j` / `k`、方向键 | 移动光标；`100j` / `100k` 跳过多行 |
 | 空格 / `l` / Tab | 选中或取消选中 |
+| Shift + 方向键 / `J` / `K` | 移动并连续选中 |
 | `p` / Enter | 打开或关闭原生预览 |
-| `d` / Backspace | 已选文件移入废纸篓；未选时处理当前文件 |
-| `u` | 撤回上一次删除，最多保留本次运行的 100 步 |
-| `a`、`/`、`r` | 全选、搜索、刷新 |
-| `o` / `c` | Finder 定位 / 复制完整路径 |
-| `s` / 点击表头 | 切换排序；同一表头再次点击切换升降序 |
-| 单击 / 点圆圈 / 双击 / 滚轮 | 定位 / 选中 / 预览 / 滚动 |
-| `?` / `q` | 帮助 / 退出 |
+| `c` | 移动到收集目录 |
+| `d` / Backspace | 移入系统废纸篓 |
+| `u` | 撤回上一次收集或删除，最多 100 步 |
+| `/`、`a`、`s` | 搜索、全选、切换排序 |
+| `r` / `Shift+R` | 手动刷新 / 切换自动刷新（默认关闭） |
+| `o` / `x` / `y` | Finder 定位 / 默认应用打开 / 复制路径 |
+| `?` / `q` | 查看帮助 / 关闭预览，无预览时退出 |
 
-预览窗口置顶，支持 `j/k` 浏览、`l` 选中、`d` 删除、`u` 撤回，并同步 TUI；面板内空格 / Esc / `p` 关闭预览。视频可按 `v` 切换到原生播放器。
+鼠标支持定位、选择、双击预览、滚动和点击表头排序。预览面板支持同样的浏览、选择、收集、清理与撤回操作；视频可按 `v` 切换播放器。全部快捷键见[完整用法](docs/usage.md#快捷键)。
 
-退出打印本次净清理的文件数和逻辑总大小；恢复成功后扣回统计。文件在废纸篓里仍占用磁盘空间。
+`c` / `d` 在有选择时处理**全部已选项，包括被搜索隐藏的项**；无选择时处理当前项。收集是移动，省略 `-c` 时首次收集会创建 `~/Desktop/collect_YYYYMMDD.HHMMSS`。撤回只在本次运行有效，恢复时不会覆盖已有同名文件。移入废纸篓后仍占用磁盘，直到用户清空废纸篓。
 
-## 撤回规则
+## 内置规则与扩展
 
-一次批量删除算一步。恢复到原位置，不覆盖同名文件；失败项可再次按 `u` 重试。最多保留最近 100 次删除操作，撤回记录仅在当前运行中有效。程序退出后，可在 Finder 的废纸篓中管理文件。
+| 规则 | 内容 |
+| --- | --- |
+| `photo` / `doc` / `audio` / `video` | 图片、文档、音频、视频 |
+| `media` | 图片、音频和视频的并集 |
+| `node_modules` / `node-build` | Node 依赖和前端构建缓存 |
+| `python` / `venv` | Python 缓存、构建产物、字节码和虚拟环境 |
+| `xcode` / `swift` / `rust` / `gradle` | 对应项目的构建资源 |
+| `package-cache` | npm、pnpm、Yarn、pip、uv、Gradle 共享下载缓存 |
+| `wework` | 企业微信的固定缓存来源 |
 
-## 文档
+`findo --list-rules` 查看完整规则。可以用 `label:cache/build/environment` 细分 Python 等资源。固定来源规则使用自己的路径；普通规则相对于输入目录查找，详见[规则说明](docs/rules.md)。
 
-- [完整用法与 find 参数](docs/usage.md)
-- [架构与模块说明](docs/architecture.md)
-- [构建、测试与发布](docs/development.md)
-- [终端字体与 Ghostty 配置](docs/fonts.md)
-- [版本记录](CHANGELOG.md)
+默认读取 `~/.config/findo/rules.yaml`，也可重复传入 `--rules-file` 加载配置。规则可嵌套，resolver 可通过 JSON 协议发现动态来源。参考[完整配置示例](examples/findo-rules.yaml)与[macOS 缓存 resolver](examples/macos-cache-resolver.py)。
 
-运行 `make check` 执行格式检查、Go race 测试和 vet。编译结果位于 `bin/`，不纳入 Git。
+## 文档与参与
+
+- [安装、升级与卸载](docs/installation.md)
+- [完整用法、查询语法与文件操作](docs/usage.md)
+- [规则、识别器与展示配置](docs/rules.md)
+- [索引说明](docs/indexes.md)、[性能与基准](docs/performance.md)、[内存报告](docs/memory.md)
+- [架构](docs/architecture.md)、[开发指南](docs/development.md)、[贡献指南](CONTRIBUTING.md)
+- [终端字体](docs/fonts.md)、[版本记录](CHANGELOG.md)
+- [发布流程](docs/releasing.md)
+
+性能数据来自指定环境和合成 / 测试数据，测量范围和复现方式见报告。文件大小是逻辑大小，不能直接视为可回收磁盘空间。
+
+欢迎通过 [Issues](https://github.com/ygcaicn/findo/issues) 反馈问题或提交 PR。findo 使用 [MIT License](LICENSE)。

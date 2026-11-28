@@ -3,9 +3,11 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,11 +15,12 @@ import (
 )
 
 func TestPreviewHelperProcess(t *testing.T) {
-	if os.Getenv("FILECLEAN_PREVIEW_HELPER") != "1" {
+	if os.Getenv("FINDO_PREVIEW_HELPER") != "1" {
 		return
 	}
 	decoder := json.NewDecoder(os.Stdin)
 	encoder := json.NewEncoder(os.Stdout)
+	var frame *previewFrame
 	for {
 		var request previewRequest
 		if decoder.Decode(&request) != nil {
@@ -26,11 +29,25 @@ func TestPreviewHelperProcess(t *testing.T) {
 		if request.Path == "exit" {
 			os.Exit(0)
 		}
+		if frame == nil {
+			frame = request.Frame
+		}
+		if request.Path == "move-and-resize" {
+			frame = &previewFrame{X: -1200, Y: 180, Width: 820, Height: 620}
+			_ = encoder.Encode(previewEvent{Type: "frame", Frame: frame})
+		}
+		if request.Path == "crash" {
+			// A stream of geometry updates must not wait for the TUI to read.
+			for range 100 {
+				_ = encoder.Encode(previewEvent{Type: "frame", Frame: frame})
+			}
+			os.Exit(1)
+		}
 		if request.Path == "close" {
-			_ = encoder.Encode(previewEvent{ID: request.ID, Type: "closed", Path: request.Path})
+			_ = encoder.Encode(previewEvent{ID: request.ID, Type: "closed", Path: request.Path, Frame: frame})
 			os.Exit(0)
 		}
-		_ = encoder.Encode(previewEvent{ID: request.ID, Type: "ready", Path: request.Path, Mode: request.Mode, PID: os.Getpid()})
+		_ = encoder.Encode(previewEvent{ID: request.ID, Type: "ready", Path: request.Path, Mode: request.Mode, PID: os.Getpid(), Frame: frame})
 	}
 }
 
@@ -39,7 +56,7 @@ func helperPreviewController(t *testing.T) *previewController {
 	p := newPreviewController()
 	p.command = func() (*exec.Cmd, error) {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestPreviewHelperProcess$")
-		cmd.Env = append(os.Environ(), "FILECLEAN_PREVIEW_HELPER=1")
+		cmd.Env = append(os.Environ(), "FINDO_PREVIEW_HELPER=1")
 		return cmd, nil
 	}
 	t.Cleanup(p.Close)
@@ -116,9 +133,65 @@ func TestPreviewNormalExitAndStartFailure(t *testing.T) {
 	if event := waitPreview(t, started.process); event.err != nil {
 		t.Fatal(event.err)
 	}
-	p.command = func() (*exec.Cmd, error) { return exec.Command("/fileclean-test-missing-command"), nil }
+	p.command = func() (*exec.Cmd, error) { return exec.Command("/findo-test-missing-command"), nil }
 	if result := p.apply(p.request(), "missing"); result.err == nil || result.process != nil {
 		t.Fatalf("expected start failure: %+v", result)
+	}
+}
+
+func TestPreviewFrameSurvivesCrashFallbackAndReopen(t *testing.T) {
+	p := helperPreviewController(t)
+	first := p.apply(p.request(), "move-and-resize")
+	if first.err != nil || first.process == nil {
+		t.Fatalf("start: %+v", first)
+	}
+	frame := waitPreviewReady(t, first.process, first.id).Frame
+	if !frame.valid() {
+		t.Fatal("expected the moved and resized frame")
+	}
+	p.apply(p.request(), "crash")
+	if exit := waitPreview(t, first.process); exit.err == nil {
+		t.Fatal("expected a crashed host")
+	}
+	fallback := p.apply(p.request(), "movie.mov", "player")
+	if fallback.err != nil || fallback.process == nil || fallback.process == first.process {
+		t.Fatalf("restart: %+v", fallback)
+	}
+	ready := waitPreviewReady(t, fallback.process, fallback.id)
+	if ready.Frame == nil || *ready.Frame != *frame || ready.Mode != "player" {
+		t.Fatalf("fallback must restore the frame: %+v", ready)
+	}
+	next := p.apply(p.request(), "next.txt")
+	ready = waitPreviewReady(t, next.process, next.id)
+	if ready.Frame == nil || *ready.Frame != *frame || ready.Mode != "quicklook" {
+		t.Fatalf("next file must keep the frame: %+v", ready)
+	}
+	p.apply(p.request(), "")
+	if exit := waitPreview(t, next.process); exit.err != nil {
+		t.Fatal(exit.err)
+	}
+	reopened := p.apply(p.request(), "reopened.txt")
+	if reopened.err != nil || reopened.process == nil {
+		t.Fatalf("reopen: %+v", reopened)
+	}
+	ready = waitPreviewReady(t, reopened.process, reopened.id)
+	if ready.Frame == nil || *ready.Frame != *frame {
+		t.Fatalf("reopened preview must restore the frame: %+v", ready)
+	}
+}
+
+func TestPreviewFrameValidation(t *testing.T) {
+	for _, frame := range []*previewFrame{
+		nil, {}, {Width: -1, Height: 500}, {Width: 500},
+		{X: math.Inf(1), Width: 500, Height: 500},
+		{Y: math.NaN(), Width: 500, Height: 500},
+	} {
+		if frame.valid() {
+			t.Fatalf("invalid frame accepted: %+v", frame)
+		}
+	}
+	if !(&previewFrame{X: -1200, Y: -200, Width: 820, Height: 620}).valid() {
+		t.Fatal("other displays may have negative screen coordinates")
 	}
 }
 
@@ -149,6 +222,11 @@ func TestPreviewPToggleSelectionAndCursorFollow(t *testing.T) {
 	m = press(m, runes("p"))
 	if m.previewOpen {
 		t.Fatal("p should close the preview")
+	}
+	m = press(m, runes("p"))
+	m = press(m, runes("q"))
+	if m.previewOpen || m.preview.closed {
+		t.Fatal("q with a preview open must close only the preview")
 	}
 }
 
@@ -265,7 +343,7 @@ func TestPreviewStaleDeleteAndBusyKeysAreIgnored(t *testing.T) {
 	}
 	m.scanning, m.trashing = false, true
 	path := m.focusedPath()
-	for _, key := range []string{"j", "k", "l", "a", "d", "s"} {
+	for _, key := range []string{"j", "k", "l", "a", "d", "s", "shift+down"} {
 		m, _ = sendPreviewKey(m, key)
 	}
 	if m.focusedPath() != path || len(m.selected) != 0 || m.sort != sizeDescending {
@@ -290,6 +368,23 @@ func TestVideoPreviewCrashFallsBackOnlyOnce(t *testing.T) {
 	}
 }
 
+func TestStalePreviewOpenDoesNotScheduleAnOpen(t *testing.T) {
+	m := fixtureModel(t)
+	m = press(m, runes("p"))
+	process := &previewProcess{events: make(chan previewEvent, 1), done: make(chan previewExited)}
+	m.previewProcess = process
+	id, path := m.previewID, m.previewPath
+	m, _ = sendPreviewKey(m, "j")
+	process.events <- previewEvent{Type: "ready", ID: m.previewID, Path: m.previewPath, process: process}
+	next, cmd := m.Update(previewEvent{Type: "key", ID: id, Path: path, Key: "x", process: process})
+	if !strings.Contains(next.(model).status, "待当前文件显示") {
+		t.Fatal("opening must wait until the current preview is displayed")
+	}
+	if _, ok := cmd().(previewEvent); !ok {
+		t.Fatal("a stale x event must only wait for the next preview event, not schedule open")
+	}
+}
+
 func TestNativeHostReopensAfterWindowCloses(t *testing.T) {
 	p := helperPreviewController(t)
 	a := p.apply(p.request(), "close")
@@ -309,14 +404,16 @@ func TestNativeHostReopensAfterWindowCloses(t *testing.T) {
 }
 
 func TestNativePreviewIntegration(t *testing.T) {
-	if runtime.GOOS != "darwin" || !nativePreviewSupported || os.Getenv("FILECLEAN_TEST_PREVIEW") != "1" {
-		t.Skip("set FILECLEAN_TEST_PREVIEW=1 on macOS to open temporary Quick Look windows")
+	if runtime.GOOS != "darwin" || !nativePreviewSupported || os.Getenv("FINDO_TEST_PREVIEW") != "1" {
+		t.Skip("set FINDO_TEST_PREVIEW=1 on macOS to open temporary Quick Look windows")
 	}
 	p := newPreviewController()
 	defer p.Close()
+	expectedFrame := previewFrame{X: 120, Y: 140, Width: 820, Height: 620}
+	p.frame = &expectedFrame
 	root := t.TempDir()
-	first := writeFixture(t, root, "fileclean-preview 中文 ' test.txt", "First Quick Look file\n")
-	second := writeFixture(t, root, "fileclean-preview second.txt", "Second Quick Look file\n")
+	first := writeFixture(t, root, "findo-preview 中文 ' test.txt", "First Quick Look file\n")
+	second := writeFixture(t, root, "findo-preview second.txt", "Second Quick Look file\n")
 	a := p.apply(p.request(), first.path)
 	if a.err != nil || a.process == nil {
 		t.Fatalf("native start failed: %+v", a)
@@ -324,6 +421,17 @@ func TestNativePreviewIntegration(t *testing.T) {
 	eventA := waitPreviewReady(t, a.process, a.id)
 	if eventA.Mode != "quicklook" {
 		t.Fatalf("expected QLPreviewPanel, got %q", eventA.Mode)
+	}
+	if eventA.Frame == nil || *eventA.Frame != expectedFrame {
+		t.Fatalf("initial window must restore the requested frame: %+v", eventA.Frame)
+	}
+	// Quick Look can finish its content layout after the ready event.
+	time.Sleep(300 * time.Millisecond)
+	p.mu.Lock()
+	settledFrame := p.frame
+	p.mu.Unlock()
+	if settledFrame == nil || *settledFrame != expectedFrame {
+		t.Fatalf("asynchronous content layout changed the preferred frame: %+v", settledFrame)
 	}
 	b := p.apply(p.request(), second.path)
 	if b.err != nil || b.process == nil || b.process != a.process {
@@ -333,7 +441,10 @@ func TestNativePreviewIntegration(t *testing.T) {
 	if eventA.PID != eventB.PID || eventB.Path != second.path {
 		t.Fatal("path updates must reuse the same native host")
 	}
-	if movie := os.Getenv("FILECLEAN_TEST_PREVIEW_FILE"); movie != "" {
+	if eventB.Frame == nil || *eventB.Frame != *eventA.Frame {
+		t.Fatalf("file switch changed the window frame: %+v -> %+v", eventA.Frame, eventB.Frame)
+	}
+	if movie := os.Getenv("FINDO_TEST_PREVIEW_FILE"); movie != "" {
 		c := p.apply(p.request(), movie)
 		eventC := waitPreviewReady(t, c.process, c.id)
 		if eventC.Mode != "quicklook" || eventC.Path != movie {
@@ -346,10 +457,34 @@ func TestNativePreviewIntegration(t *testing.T) {
 		default:
 		}
 	}
+	if err := b.process.command.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if exit := waitPreview(t, b.process); exit.err == nil {
+		t.Fatal("expected the killed native host to exit with an error")
+	}
+	restarted := p.apply(p.request(), first.path)
+	if restarted.err != nil || restarted.process == nil || restarted.process == b.process {
+		t.Fatalf("native restart: %+v", restarted)
+	}
+	event := waitPreviewReady(t, restarted.process, restarted.id)
+	if event.Frame == nil || *event.Frame != *eventB.Frame {
+		t.Fatalf("native restart lost the window frame: %+v -> %+v", eventB.Frame, event.Frame)
+	}
+	player := p.apply(p.request(), first.path, "player")
+	event = waitPreviewReady(t, player.process, player.id)
+	if event.Mode != "player" || event.Frame == nil || *event.Frame != *eventB.Frame {
+		t.Fatalf("native player must inherit the Quick Look frame: %+v", event)
+	}
+	quicklook := p.apply(p.request(), second.path)
+	event = waitPreviewReady(t, quicklook.process, quicklook.id)
+	if event.Mode != "quicklook" || event.Frame == nil || *event.Frame != *eventB.Frame {
+		t.Fatalf("Quick Look must inherit the native player frame: %+v", event)
+	}
 	if closeResult := p.apply(p.request(), ""); closeResult.err != nil {
 		t.Fatal(closeResult.err)
 	}
-	if exit := waitPreview(t, b.process); exit.err != nil {
+	if exit := waitPreview(t, restarted.process); exit.err != nil {
 		t.Fatal(exit.err)
 	}
 }

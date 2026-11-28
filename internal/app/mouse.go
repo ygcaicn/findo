@@ -13,7 +13,7 @@ type mouseClick struct {
 }
 
 func (m model) handleMouse(event tea.MouseMsg, now time.Time) (tea.Model, tea.Cmd) {
-	if m.help || m.trashing || m.restoring || m.width < minimumWidth || m.height < minimumHeight {
+	if m.textSelecting || m.help || m.fileOperationBusy() || m.width < minimumWidth || m.height < minimumHeight {
 		return m, nil
 	}
 	if event.Action != tea.MouseActionPress {
@@ -31,12 +31,15 @@ func (m model) handleMouse(event tea.MouseMsg, now time.Time) (tea.Model, tea.Cm
 		m.scrollList(3)
 		return m, nil
 	case tea.MouseButtonLeft:
+		if m.searching && m.searchError != nil {
+			return m, nil
+		}
 	default:
 		return m, nil
 	}
 	if event.Y == fileListTop-1 {
 		m.lastClick = mouseClick{}
-		if column, ok := layoutFor(m.width).columnAt(event.X, m.width); ok {
+		if column, ok := m.tableLayout().columnAt(event.X, m.width); ok {
 			m.searching = false
 			m.sortByColumn(column)
 		}
@@ -44,11 +47,12 @@ func (m model) handleMouse(event tea.MouseMsg, now time.Time) (tea.Model, tea.Cm
 	}
 	row := event.Y - fileListTop
 	index := m.offset + row
-	if event.X < 1 || event.X >= m.width-1 || row < 0 || row >= m.pageSize() || index >= len(m.visible) {
+	if event.X < 1 || event.X >= m.width-1 || row < 0 || row >= m.pageSize() || index >= m.visibleCount() {
 		m.lastClick = mouseClick{}
 		return m, nil
 	}
 	m.searching = false
+	m.userNavigated = true
 	m.cursor = index
 	m.keepVisible()
 	// Include one cell on either side of the selection circle as a click target.
@@ -69,6 +73,14 @@ func (m model) handleMouse(event tea.MouseMsg, now time.Time) (tea.Model, tea.Cm
 }
 
 func (m *model) toggleFocusedSelection() {
+	if m.rows != nil {
+		if id, ok := m.rowOrder.at(m.cursor); ok {
+			if file, exists := m.focusedFile(); exists {
+				m.toggleSQLiteSelection(id, file.size)
+			}
+		}
+		return
+	}
 	if file, ok := m.focusedFile(); ok {
 		if m.selected[file.path] {
 			delete(m.selected, file.path)
@@ -79,7 +91,8 @@ func (m *model) toggleFocusedSelection() {
 }
 
 func (m *model) scrollList(delta int) {
+	m.userNavigated = true
 	m.lastClick = mouseClick{}
-	m.offset = max(0, min(m.offset+delta, max(0, len(m.visible)-m.pageSize())))
-	m.cursor = max(m.offset, min(m.cursor, min(len(m.visible)-1, m.offset+m.pageSize()-1)))
+	m.offset = max(0, min(m.offset+delta, max(0, m.visibleCount()-m.pageSize())))
+	m.cursor = max(m.offset, min(m.cursor, min(m.visibleCount()-1, m.offset+m.pageSize()-1)))
 }

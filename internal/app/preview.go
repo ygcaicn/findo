@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"os/exec"
 	"sync"
 	"sync/atomic"
@@ -25,22 +26,45 @@ type previewExited struct {
 }
 
 type previewEvent struct {
-	ID      uint64 `json:"id"`
-	Type    string `json:"type"`
-	Path    string `json:"path"`
-	Mode    string `json:"mode"`
-	Delta   int    `json:"delta"`
-	Key     string `json:"key"`
-	Message string `json:"message"`
-	PID     int    `json:"pid"`
+	ID      uint64        `json:"id"`
+	Type    string        `json:"type"`
+	Path    string        `json:"path"`
+	Mode    string        `json:"mode"`
+	Delta   int           `json:"delta"`
+	Key     string        `json:"key"`
+	Message string        `json:"message"`
+	PID     int           `json:"pid"`
+	Frame   *previewFrame `json:"frame,omitempty"`
 	process *previewProcess
 }
 
+// AppKit screen coordinates, including the window's title bar. Keep the last
+// frame in the parent so a crashing Quick Look host cannot take it with it.
+type previewFrame struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+func (f *previewFrame) valid() bool {
+	if f == nil || f.Width <= 0 || f.Height <= 0 {
+		return false
+	}
+	for _, value := range []float64{f.X, f.Y, f.Width, f.Height} {
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return false
+		}
+	}
+	return true
+}
+
 type previewRequest struct {
-	ID   uint64 `json:"id"`
-	Type string `json:"type"`
-	Path string `json:"path,omitempty"`
-	Mode string `json:"mode,omitempty"`
+	ID    uint64        `json:"id"`
+	Type  string        `json:"type"`
+	Path  string        `json:"path,omitempty"`
+	Mode  string        `json:"mode,omitempty"`
+	Frame *previewFrame `json:"frame,omitempty"`
 }
 
 type previewProcess struct {
@@ -57,15 +81,23 @@ type previewProcess struct {
 // One isolated AppKit application owns the shared QLPreviewPanel. Updating a
 // path sends JSON to that host, preserving the same process and native window.
 type previewController struct {
-	mu      sync.Mutex
-	id      uint64
-	closed  bool
-	current *previewProcess
-	command func() (*exec.Cmd, error)
+	mu         sync.Mutex
+	id         uint64
+	closed     bool
+	current    *previewProcess
+	frame      *previewFrame
+	framePath  string
+	frameTimer *time.Timer
+	command    func() (*exec.Cmd, error)
 }
 
-func newPreviewController() *previewController {
-	return &previewController{command: previewCommand}
+func newPreviewController(framePaths ...string) *previewController {
+	p := &previewController{command: previewCommand}
+	if len(framePaths) > 0 {
+		p.framePath = framePaths[0]
+		p.frame = loadPreviewFrame(p.framePath)
+	}
+	return p
 }
 
 func (p *previewController) request() uint64 {
@@ -90,7 +122,7 @@ func (p *previewController) apply(id uint64, path string, modes ...string) previ
 	if len(modes) > 0 && modes[0] == "player" {
 		mode = "player"
 	}
-	request := previewRequest{ID: id, Type: "show", Path: path, Mode: mode}
+	request := previewRequest{ID: id, Type: "show", Path: path, Mode: mode, Frame: p.frame}
 	if p.current != nil {
 		if err := p.current.encoder.Encode(request); err == nil {
 			p.current.lastID.Store(id)
@@ -134,7 +166,7 @@ func (p *previewController) apply(id uint64, path string, modes ...string) previ
 	go p.readProcess(process, output, &stderr)
 	if err := process.encoder.Encode(request); err != nil {
 		p.stopLocked()
-		result.err = fmt.Errorf("无法更新原生预览：%w", err)
+		result.err = fmt.Errorf(tr("无法更新原生预览：%w"), err)
 		result.process = nil
 	}
 	return result
@@ -149,12 +181,23 @@ func (p *previewController) readProcess(process *previewProcess, output io.Reade
 			continue
 		}
 		event.process = process
-		if event.Type == "closed" {
-			p.mu.Lock()
-			if p.current == process {
+		// Cache geometry as it arrives, before the TUI can process an exit or
+		// request a replacement host. Retiring hosts must not overwrite it.
+		p.mu.Lock()
+		if p.current == process {
+			if event.Frame.valid() && (p.frame == nil || *p.frame != *event.Frame) {
+				p.frame = event.Frame
+				p.scheduleFrameSaveLocked()
+			}
+			if event.Type == "closed" {
 				p.current = nil
 			}
-			p.mu.Unlock()
+		}
+		p.mu.Unlock()
+		if event.Type == "frame" {
+			continue
+		}
+		if event.Type == "closed" {
 			_ = process.input.Close()
 		}
 		select {
@@ -196,6 +239,13 @@ func (p *previewController) stopLocked() {
 func (p *previewController) Close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed {
+		return
+	}
+	if p.frameTimer != nil {
+		p.frameTimer.Stop()
+	}
+	_ = savePreviewFrame(p.framePath, p.frame)
 	p.closed = true
 	p.id++
 	p.stopLocked()

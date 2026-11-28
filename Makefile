@@ -1,8 +1,11 @@
-.PHONY: build test vet check fmt fmt-check install clean
+.PHONY: build test vet check fmt fmt-check install distribution-check package clean
+
+VERSION ?=
+LDFLAGS = $(if $(VERSION),-X findo/internal/app.version=$(VERSION))
 
 build:
 	mkdir -p bin
-	CGO_ENABLED=1 go build -trimpath -o bin/fileclean ./cmd/fileclean
+	CGO_ENABLED=1 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/findo ./cmd/findo
 
 test:
 	CGO_ENABLED=1 go test -race ./...
@@ -19,7 +22,14 @@ fmt-check:
 	@test -z "$$(gofmt -l cmd internal)" || (gofmt -l cmd internal; exit 1)
 
 install:
-	CGO_ENABLED=1 go install ./cmd/fileclean
+	CGO_ENABLED=1 go install -trimpath -ldflags "$(LDFLAGS)" ./cmd/findo
+
+distribution-check:
+	sh -n install.sh scripts/package.sh
+	python3 -m unittest discover -s scripts -p 'test_*.py'
+
+package:
+	./scripts/package.sh "$(VERSION)"
 
 clean:
 	rm -rf bin

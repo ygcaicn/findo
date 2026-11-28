@@ -5,18 +5,41 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
+	"strings"
 	"testing"
 )
 
-func TestParseOptionsInterspersedAndRepeatedTypes(t *testing.T) {
+func TestParseOptionsInterspersedAndRepeatedQueries(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts, done, err := parseOptions([]string{root, "-t", "MP4,.zip", "-t", "tar.gz"}, io.Discard)
-	if err != nil || done || opts.root != root || !reflect.DeepEqual(opts.filter.include, typeFilter{"mp4", "zip", "tar.gz"}) {
-		t.Fatalf("opts = %+v, done = %v, err = %v", opts, done, err)
+	opts, done, err := parseOptions([]string{root, "-q", ".mp4 or .zip", "--query", "!backup"}, io.Discard)
+	if err != nil || done || opts.root != root || opts.query != "(.mp4 or .zip) (!backup)" {
+		t.Fatalf("opts=%+v done=%v err=%v", opts, done, err)
+	}
+}
+
+func TestAutoRefreshOptionDefaultsOffAndAcceptsBooleanValues(t *testing.T) {
+	root := t.TempDir()
+	for _, test := range []struct {
+		args []string
+		want bool
+	}{
+		{args: []string{root}},
+		{args: []string{root, "--auto-refresh"}, want: true},
+		{args: []string{"--auto-refresh=true", root, "-name", "*.txt"}, want: true},
+		{args: []string{root, "--auto-refresh=false"}},
+		{args: []string{root, "--auto-refresh", "--auto-refresh=false"}},
+		{args: []string{root, "-name", "--auto-refresh"}},
+	} {
+		opts, done, err := parseOptions(test.args, io.Discard)
+		if err != nil || done || opts.autoRefresh != test.want {
+			t.Fatalf("%v: autoRefresh=%v done=%v err=%v", test.args, opts.autoRefresh, done, err)
+		}
+	}
+	if _, _, err := parseOptions([]string{root, "--auto-refresh=invalid"}, io.Discard); err == nil {
+		t.Fatal("invalid boolean accepted")
 	}
 }
 
@@ -27,8 +50,8 @@ func TestParseOptionsRejectsBadInput(t *testing.T) {
 	}
 	file := writeFixture(t, root, "file.txt", "test")
 	for _, args := range [][]string{
-		{root, root}, {file.path}, {filepath.Join(root, "missing")},
-		{root, "--unknown"}, {root, "-t", "../zip"}, {root, "-t", ""},
+		{file.path}, {filepath.Join(root, "missing")}, {root, ""},
+		{root, "--unknown"}, {root, "--include", "../zip"}, {root, "--include", ""},
 	} {
 		if _, _, err := parseOptions(args, io.Discard); err == nil {
 			t.Errorf("expected error for %v", args)
@@ -43,6 +66,16 @@ func TestHelpAndVersionDoNotNeedDirectory(t *testing.T) {
 		if err != nil || !done || output.Len() == 0 {
 			t.Fatalf("%s: done = %v, err = %v, output = %q", flag, done, err, output.String())
 		}
+	}
+}
+
+func TestRuleFlagAndListingNames(t *testing.T) {
+	var output bytes.Buffer
+	if _, done, err := parseOptions([]string{"--list-rules"}, &output); err != nil || !done || !strings.Contains(output.String(), "venv") {
+		t.Fatalf("rule listing failed: %s %v", output.String(), err)
+	}
+	if _, _, err := parseOptions([]string{"--app", "node_modules"}, io.Discard); err == nil {
+		t.Fatal("the renamed interface must use --rule")
 	}
 }
 
@@ -61,28 +94,22 @@ func TestRootSymlinkResolved(t *testing.T) {
 	}
 }
 
-func TestIncludeAliasesAccumulateAndExcludeWinsRegardlessOfOrder(t *testing.T) {
-	root := t.TempDir()
-	for _, args := range [][]string{
-		{root, "--include", "mp4", "--type", "zip", "-t", "log", "--exclude", "mp4", "-x", "log"},
-		{root, "--exclude", "mp4,log", "--include", "mp4,zip,log"},
-	} {
-		opts, _, err := parseOptions(args, io.Discard)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !reflect.DeepEqual(opts.filter.include, typeFilter{"mp4", "zip", "log"}) || !reflect.DeepEqual(opts.filter.exclude, typeFilter{"mp4", "log"}) {
-			t.Fatalf("unexpected filter: %+v", opts.filter)
-		}
-		if opts.filter.matches("movie.mp4") || !opts.filter.matches("archive.zip") || opts.filter.matches("server.log") {
-			t.Fatal("exclude must win regardless of argument order")
+func TestRemovedFilterFlagsAreRejected(t *testing.T) {
+	for _, flag := range []string{"--include", "--exclude", "--type", "-x", "--rule"} {
+		if _, _, err := parseOptions([]string{t.TempDir(), flag, "mp4"}, io.Discard); err == nil {
+			t.Errorf("removed flag %s accepted", flag)
 		}
 	}
-	opts, _, err := parseOptions([]string{root, "--include", "*", "--exclude", "log"}, io.Discard)
-	if err != nil || !opts.filter.matches("LICENSE") || opts.filter.matches("server.log") {
-		t.Fatalf("wildcard filter: %+v, %v", opts.filter, err)
+}
+
+func TestMain(m *testing.M) {
+	original, exists := os.LookupEnv("FINDO_LANG")
+	_ = os.Setenv("FINDO_LANG", "zh-CN")
+	result := m.Run()
+	if exists {
+		_ = os.Setenv("FINDO_LANG", original)
+	} else {
+		_ = os.Unsetenv("FINDO_LANG")
 	}
-	if _, _, err := parseOptions([]string{root, "--exclude", ""}, io.Discard); err == nil {
-		t.Fatal("empty exclude should fail")
-	}
+	os.Exit(result)
 }

@@ -2,20 +2,69 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
 
 type fileEntry struct {
-	path     string
-	name     string
-	size     int64
-	modified time.Time
-	info     fs.FileInfo
+	foldedPath   string
+	foldedName   string
+	sortName     string
+	ruleKnown    uint64
+	ruleMatched  uint64
+	presentation entryPresentation
+	rules        []string
+	ruleKeys     []string
+	covered      int
+	path         string
+	name         string
+	size         int64
+	modified     time.Time
+	info         fs.FileInfo
+	label        string
+	project      string
+	category     string
+	projectTitle string
+}
+
+func (file fileEntry) isDirectory() bool {
+	return file.info != nil && file.info.IsDir()
+}
+
+func (file fileEntry) displayName() string {
+	if file.presentation.ready {
+		return file.presentation.name
+	}
+	if file.label != "" {
+		return file.label
+	}
+	return file.name
+}
+
+func containsDirectories(entries []fileEntry) bool {
+	for _, entry := range entries {
+		if entry.isDirectory() {
+			return true
+		}
+	}
+	return false
+}
+
+func entryCountLabel(count int, directories bool) string {
+	if language() == "en" && count == 1 {
+		if directories {
+			return "1 item"
+		}
+		return "1 file"
+	}
+	if directories {
+		return fmt.Sprintf(tr("%d 项"), count)
+	}
+	return fmt.Sprintf(tr("%d 个文件"), count)
 }
 
 type typeFilter []string
@@ -23,6 +72,10 @@ type typeFilter []string
 type fileFilter struct {
 	include typeFilter
 	exclude typeFilter
+}
+
+type fileMatcher interface {
+	matches(name string) bool
 }
 
 func (filter fileFilter) matches(name string) bool {
@@ -36,7 +89,7 @@ func parseTypes(values []string) (typeFilter, error) {
 		for _, part := range strings.Split(value, ",") {
 			part = strings.ToLower(strings.TrimSpace(part))
 			if part == "" {
-				return nil, fmt.Errorf("文件类型不能为空")
+				return nil, fmt.Errorf("%s", tr("文件类型不能为空"))
 			}
 			if part == "*" {
 				if !seen[part] {
@@ -48,7 +101,7 @@ func parseTypes(values []string) (typeFilter, error) {
 			part = strings.TrimPrefix(part, "*.")
 			part = strings.TrimPrefix(part, ".")
 			if part == "" || strings.ContainsAny(part, "/\\*?[] \t\r\n") || strings.HasPrefix(part, ".") {
-				return nil, fmt.Errorf("无效文件类型：%q；请使用扩展名，例如 mp4 或 tar.gz", value)
+				return nil, fmt.Errorf(tr("无效文件类型：%q；请使用扩展名，例如 mp4 或 tar.gz"), value)
 			}
 			if !seen[part] {
 				seen[part] = true
@@ -73,15 +126,39 @@ func (types typeFilter) matches(name string) bool {
 }
 
 type scanResult struct {
-	files    []fileEntry
-	bytes    int64
-	skipped  int
-	firstErr error
-	err      error
+	watchErr            error
+	selectionState      *rowSelection
+	selectionGeneration uint64
+	selectionPrepared   bool
+	listQuery           string
+	listSort            sortMode
+	generation          uint64
+	store               *sqliteList
+	order               *rowOrder
+	partial             bool
+	materialized        bool
+	refreshedRoots      []string
+	refreshedPaths      []string
+	files               []fileEntry
+	bytes               int64
+	skipped             int
+	firstErr            error
+	err                 error
+	targets             []scanTarget
+}
+
+func (result *scanResult) add(batch scanResult) {
+	result.files = append(result.files, batch.files...)
+	result.bytes += batch.bytes
+	result.skipped += batch.skipped
+	if result.firstErr == nil {
+		result.firstErr = batch.firstErr
+	}
+	result.err = errors.Join(result.err, batch.err)
 }
 
 // WalkDir never follows symlinks. Unreadable subtrees are counted, not fatal.
-func scanDirectory(ctx context.Context, root string, filter fileFilter) scanResult {
+func scanDirectory(ctx context.Context, root string, filter fileMatcher) scanResult {
 	var result scanResult
 	result.err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
@@ -105,6 +182,7 @@ func scanDirectory(ctx context.Context, root string, filter fileFilter) scanResu
 		if !info.Mode().IsRegular() {
 			return nil
 		}
+		info = compactFileInfo(info, entry.Name())
 		result.files = append(result.files, fileEntry{
 			path: path, name: entry.Name(), size: info.Size(), modified: info.ModTime(), info: info,
 		})
@@ -136,47 +214,20 @@ const (
 func (mode sortMode) String() string {
 	switch mode {
 	case sizeAscending:
-		return "大小 ↑"
+		return tr("大小 ↑")
 	case nameAscending:
-		return "名称 A→Z"
+		return tr("名称 A→Z")
 	case nameDescending:
-		return "名称 Z→A"
+		return tr("名称 Z→A")
 	case modifiedDescending:
-		return "修改时间 ↓"
+		return tr("修改时间 ↓")
 	case modifiedAscending:
-		return "修改时间 ↑"
+		return tr("修改时间 ↑")
 	default:
-		return "大小 ↓"
+		return tr("大小 ↓")
 	}
 }
 
 func sortFiles(files []fileEntry, mode sortMode) {
-	sort.Slice(files, func(i, j int) bool {
-		a, b := files[i], files[j]
-		switch mode {
-		case sizeDescending:
-			if a.size != b.size {
-				return a.size > b.size
-			}
-		case sizeAscending:
-			if a.size != b.size {
-				return a.size < b.size
-			}
-		case modifiedDescending:
-			if !a.modified.Equal(b.modified) {
-				return a.modified.After(b.modified)
-			}
-		case modifiedAscending:
-			if !a.modified.Equal(b.modified) {
-				return a.modified.Before(b.modified)
-			}
-		}
-		if lowerA, lowerB := strings.ToLower(a.name), strings.ToLower(b.name); lowerA != lowerB {
-			if mode == nameDescending {
-				return lowerA > lowerB
-			}
-			return lowerA < lowerB
-		}
-		return a.path < b.path
-	})
+	sortFilesIncremental(files, mode, nil, nil)
 }

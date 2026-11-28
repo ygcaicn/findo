@@ -1,0 +1,600 @@
+[
+  {
+    "id": "wework",
+    "name": "企业微信",
+    "sources": [
+      {
+        "roots": {
+          "mode": "replace",
+          "paths": [
+            "~/Library/Containers/com.tencent.WeWorkMac/Data/Documents/Profiles/*/Caches"
+          ]
+        },
+        "select": {
+          "files": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "node_modules",
+    "name": "Node.js 项目依赖",
+    "aliases": [
+      "node",
+      "nodemodules",
+      "nodemoudules"
+    ],
+    "rules": [
+      {
+        "name": "node_modules",
+        "scope": "project",
+        "entry": "directory",
+        "paths": [
+          "."
+        ],
+        "directory_names": [
+          "node_modules"
+        ],
+        "project_markers": [
+          "package.json",
+          ".git"
+        ],
+        "skip_dirs": [
+          ".git",
+          ".build",
+          "target",
+          ".gradle",
+          ".next",
+          ".nuxt"
+        ],
+        "exclude_ancestors": [
+          ".pnpm-store",
+          "pnpm-store"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "xcode",
+    "name": "Xcode 编译缓存",
+    "rules": [
+      {
+        "name": "SDK 统计缓存",
+        "entry": "directory",
+        "paths": [
+          "~/Library/Developer/Xcode/SDKStatCaches.noindex"
+        ]
+      },
+      {
+        "name": "DerivedData",
+        "entry": "directory",
+        "paths": [
+          "~/Library/Developer/Xcode/DerivedData/*",
+          "~/Library/Developer/Xcode/SDKStatCaches.noindex"
+        ],
+        "project_plist": "info.plist",
+        "project_key": "WorkspacePath"
+      },
+      {
+        "name": "Xcode build",
+        "scope": "project",
+        "entry": "directory",
+        "paths": [
+          "."
+        ],
+        "directory_names": [
+          "build"
+        ],
+        "project_markers": [
+          "*.xcodeproj",
+          "*.xcworkspace"
+        ],
+        "require_markers": true,
+        "skip_dirs": [
+          ".git",
+          "node_modules",
+          ".build",
+          "target",
+          ".gradle",
+          ".next",
+          ".nuxt"
+        ],
+        "exclude_ancestors": [
+          ".pnpm-store",
+          "pnpm-store"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "swift",
+    "name": "Swift Package 编译产物",
+    "rules": [
+      {
+        "name": "Swift .build",
+        "scope": "project",
+        "entry": "directory",
+        "paths": [
+          "."
+        ],
+        "directory_names": [
+          ".build"
+        ],
+        "project_markers": [
+          "Package.swift"
+        ],
+        "require_markers": true,
+        "skip_dirs": [
+          ".git",
+          "node_modules",
+          "target",
+          ".gradle",
+          ".next",
+          ".nuxt"
+        ],
+        "exclude_ancestors": [
+          ".pnpm-store",
+          "pnpm-store"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rust",
+    "name": "Rust 编译产物",
+    "aliases": [
+      "cargo"
+    ],
+    "rules": [
+      {
+        "name": "Cargo target",
+        "scope": "project",
+        "entry": "directory",
+        "paths": [
+          "."
+        ],
+        "directory_names": [
+          "target"
+        ],
+        "project_markers": [
+          "Cargo.toml"
+        ],
+        "require_markers": true,
+        "skip_dirs": [
+          ".git",
+          "node_modules",
+          ".build",
+          ".gradle",
+          ".next",
+          ".nuxt"
+        ],
+        "exclude_ancestors": [
+          ".pnpm-store",
+          "pnpm-store"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "python",
+    "name": "Python 项目资源",
+    "query": "rule:python-cache or rule:python-build or rule:python-bytecode or rule:venv"
+  },
+  {
+    "id": "python-cache",
+    "name": "Python 缓存",
+    "aliases": [
+      "pycache",
+      "__pycache__"
+    ],
+    "rules": [
+      {
+        "name": "Python 缓存",
+        "scope": "project",
+        "entry": "directory",
+        "paths": [
+          "."
+        ],
+        "directory_names": [
+          "__pycache__",
+          ".pytest_cache",
+          ".mypy_cache",
+          ".ruff_cache",
+          ".tox",
+          ".nox",
+          ".hypothesis",
+          ".pytype",
+          ".pyre"
+        ],
+        "project_markers": [
+          "pyproject.toml",
+          "setup.py",
+          "setup.cfg",
+          "requirements.txt",
+          "Pipfile",
+          ".git"
+        ],
+        "skip_dirs": [
+          ".git",
+          "node_modules",
+          ".build",
+          "target",
+          ".gradle",
+          ".next",
+          ".nuxt",
+          ".venv",
+          "venv"
+        ],
+        "exclude_ancestors": [
+          ".pnpm-store",
+          "pnpm-store"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "python-build",
+    "name": "Python 构建产物",
+    "rules": [
+      {
+        "name": "Python build",
+        "scope": "project",
+        "entry": "directory",
+        "paths": [
+          "."
+        ],
+        "directory_names": [
+          "build",
+          "dist",
+          "*.egg-info",
+          "*.dist-info",
+          ".eggs",
+          "htmlcov"
+        ],
+        "project_markers": [
+          "pyproject.toml",
+          "setup.py",
+          "setup.cfg",
+          "Pipfile"
+        ],
+        "require_markers": true,
+        "skip_dirs": [
+          ".git",
+          "node_modules",
+          ".venv",
+          "venv",
+          ".pnpm-store",
+          "pnpm-store"
+        ],
+        "exclude_ancestors": [
+          ".pnpm-store",
+          "pnpm-store"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "python-bytecode",
+    "name": "Python 字节码",
+    "query": "type:f (match:*.pyc or match:*.pyo) !match:*/.pnpm-store/* !match:*/pnpm-store/*"
+  },
+  {
+    "id": "gradle",
+    "name": "Gradle 项目缓存与编译产物",
+    "rules": [
+      {
+        "name": "Gradle build / .gradle",
+        "scope": "project",
+        "entry": "directory",
+        "paths": [
+          "."
+        ],
+        "directory_names": [
+          "build",
+          ".gradle"
+        ],
+        "project_markers": [
+          "build.gradle",
+          "build.gradle.kts",
+          "settings.gradle",
+          "settings.gradle.kts"
+        ],
+        "require_markers": true,
+        "skip_dirs": [
+          ".git",
+          "node_modules",
+          ".build",
+          "target",
+          ".next",
+          ".nuxt"
+        ],
+        "exclude_ancestors": [
+          ".pnpm-store",
+          "pnpm-store"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "node-build",
+    "name": "前端框架编译缓存",
+    "rules": [
+      {
+        "name": "前端编译缓存",
+        "scope": "project",
+        "entry": "directory",
+        "paths": [
+          "."
+        ],
+        "directory_names": [
+          ".next",
+          ".nuxt",
+          ".turbo",
+          ".vite"
+        ],
+        "project_markers": [
+          "package.json"
+        ],
+        "require_markers": true,
+        "skip_dirs": [
+          ".git",
+          "node_modules",
+          ".build",
+          "target",
+          ".gradle"
+        ],
+        "exclude_ancestors": [
+          ".pnpm-store",
+          "pnpm-store"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "package-cache",
+    "name": "包管理器共享下载缓存",
+    "rules": [
+      {
+        "name": "共享下载缓存",
+        "entry": "directory",
+        "paths": [
+          "~/.npm/_cacache",
+          "~/Library/pnpm/store",
+          "~/Library/Caches/Yarn",
+          "~/.cache/yarn",
+          "~/Library/Caches/pip",
+          "~/Library/Caches/uv",
+          "~/.cache/uv",
+          "~/.gradle/caches"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "venv",
+    "name": "Python 虚拟环境",
+    "aliases": [
+      "virtualenv"
+    ],
+    "rules": [
+      {
+        "name": "Python venv",
+        "scope": "project",
+        "entry": "directory",
+        "paths": [
+          "."
+        ],
+        "directory_names": [
+          ".venv",
+          "venv",
+          "env",
+          ".env",
+          ".venv-*",
+          "venv-*"
+        ],
+        "directory_markers": [
+          "pyvenv.cfg"
+        ],
+        "project_markers": [
+          "pyproject.toml",
+          "setup.py",
+          "setup.cfg",
+          "requirements.txt",
+          "Pipfile",
+          ".git"
+        ],
+        "exclude_ancestors": [
+          ".pnpm-store",
+          "pnpm-store"
+        ],
+        "skip_dirs": [
+          ".git",
+          "node_modules",
+          ".build",
+          "target",
+          ".gradle",
+          ".next",
+          ".nuxt"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "photo",
+    "name": "图片文件",
+    "rules": [
+      {
+        "name": "图片文件",
+        "scope": "roots",
+        "entry": "file",
+        "paths": [
+          "."
+        ],
+        "include": [
+          "jpg",
+          "jpeg",
+          "jpe",
+          "png",
+          "gif",
+          "bmp",
+          "webp",
+          "heic",
+          "heif",
+          "avif",
+          "tif",
+          "tiff",
+          "svg",
+          "ico",
+          "jxl",
+          "jp2",
+          "psd",
+          "psb",
+          "dng",
+          "cr2",
+          "cr3",
+          "nef",
+          "arw",
+          "raf",
+          "orf",
+          "rw2",
+          "pef",
+          "srw"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "doc",
+    "name": "文档文件",
+    "rules": [
+      {
+        "name": "文档文件",
+        "scope": "roots",
+        "entry": "file",
+        "paths": [
+          "."
+        ],
+        "include": [
+          "pdf",
+          "txt",
+          "md",
+          "markdown",
+          "rtf",
+          "doc",
+          "docx",
+          "docm",
+          "dot",
+          "dotx",
+          "odt",
+          "pages",
+          "xls",
+          "xlsx",
+          "xlsm",
+          "xlsb",
+          "ods",
+          "numbers",
+          "ppt",
+          "pptx",
+          "pptm",
+          "odp",
+          "key",
+          "csv",
+          "tsv",
+          "epub",
+          "mobi",
+          "azw",
+          "azw3",
+          "html",
+          "htm"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "media",
+    "name": "图片、音频和视频文件",
+    "query": "rule:photo or rule:audio or rule:video"
+  },
+  {
+    "id": "audio",
+    "name": "音频文件",
+    "rules": [
+      {
+        "name": "音频文件",
+        "scope": "roots",
+        "entry": "file",
+        "paths": [
+          "."
+        ],
+        "include": [
+          "mp3",
+          "m4a",
+          "aac",
+          "wav",
+          "wave",
+          "flac",
+          "ogg",
+          "oga",
+          "opus",
+          "aiff",
+          "aif",
+          "aifc",
+          "alac",
+          "wma",
+          "amr",
+          "ac3",
+          "dts",
+          "mka",
+          "mid",
+          "midi",
+          "ape",
+          "au",
+          "caf",
+          "pcm"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "video",
+    "name": "视频文件",
+    "rules": [
+      {
+        "name": "视频文件",
+        "scope": "roots",
+        "entry": "file",
+        "paths": [
+          "."
+        ],
+        "include": [
+          "mp4",
+          "mov",
+          "m4v",
+          "mkv",
+          "avi",
+          "webm",
+          "wmv",
+          "flv",
+          "mpg",
+          "mpeg",
+          "mpe",
+          "m2v",
+          "3gp",
+          "3g2",
+          "mts",
+          "m2ts",
+          "vob",
+          "ogv",
+          "rm",
+          "rmvb",
+          "asf",
+          "f4v",
+          "h264",
+          "h265",
+          "hevc",
+          "yuv"
+        ]
+      }
+    ]
+  }
+]
