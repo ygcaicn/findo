@@ -2,25 +2,25 @@
 class Findo < Formula
   desc "Find, preview, select, clean up, and collect files on macOS"
   homepage "https://github.com/ygcaicn/findo"
-  version "0.10.0"
+  version "0.10.1"
   license "MIT"
 
   bottle do
-    root_url "https://github.com/ygcaicn/findo/releases/download/v0.10.0"
-    sha256 cellar: :any_skip_relocation, arm64_sequoia: "45554dc5f338bd428b34ed6537b48373db45e5320f7df8ba10ac5072b4db3c6c"
-    sha256 cellar: :any_skip_relocation, sequoia:       "f8e3cd2f0d9a6cbadbe801beb63c73576f6dd720b195175e4aab28f3fec8137a"
+    root_url "https://github.com/ygcaicn/findo/releases/download/v0.10.1"
+    sha256 cellar: :any_skip_relocation, arm64_sequoia: "33a4eff00204f4b8ab3c8f23d4b7ea90c9643c16142de0e716da8bd061ed2a8a"
+    sha256 cellar: :any_skip_relocation, sequoia:       "62725cf6bb20b4fc43db6fe1d65a178430dccdffb186516a2867562ef94db56f"
   end
 
   depends_on :macos => :sonoma
 
   on_macos do
     on_arm do
-      url "https://github.com/ygcaicn/findo/releases/download/v0.10.0/findo_darwin_arm64.tar.gz"
-      sha256 "3d611ffabc38db4d73566c8d1d5796c6e252c5bc963dd367105ed45270e46c5d"
+      url "https://github.com/ygcaicn/findo/releases/download/v0.10.1/findo_darwin_arm64.tar.gz"
+      sha256 "6c9f45c402d1c0c424ce888a6c7fac0c537ae6307d1ad88154712d870b2c68c9"
     end
     on_intel do
-      url "https://github.com/ygcaicn/findo/releases/download/v0.10.0/findo_darwin_amd64.tar.gz"
-      sha256 "e90202cb3baf54e539c2094d0a6b8e3a63dd6c7f527ebd2566148b257157656e"
+      url "https://github.com/ygcaicn/findo/releases/download/v0.10.1/findo_darwin_amd64.tar.gz"
+      sha256 "faaad69b7fae02ed987897de2e8bae7beffb851ba79f34a12da8ddd9a789912c"
     end
   end
 
@@ -30,10 +30,9 @@ class Findo < Formula
   end
 
   def post_install
-    unless Kernel.system((bin/"findo").to_s, "rule", "add",
-                         "https://raw.githubusercontent.com/ygcaicn/findo/main/rules/official.yaml",
-                         "--file", (pkgshare/"official.yaml").to_s, "--if-missing")
-      opoo "Official rules need trust confirmation. Run findo rule update in a terminal."
+    unless Kernel.system((bin/"findo").to_s, "rule", "update", "official",
+                         "--file", (pkgshare/"official.yaml").to_s)
+      opoo "Official rules could not be refreshed. Run findo rule update official."
     end
   end
 
