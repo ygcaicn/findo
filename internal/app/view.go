@@ -218,7 +218,11 @@ func (m model) View() string {
 				name = label
 			}
 		}
-		name = fit(safeText(name), layout.nameWidth)
+		name = safeText(name)
+		if file.groupKey != "" {
+			name = "▸ " + name
+		}
+		name = fit(name, layout.nameWidth)
 		nameWidth := ansi.StringWidth(name)
 		remaining := layout.nameWidth - nameWidth
 		if secondary != "" && remaining > 3 {
@@ -315,7 +319,7 @@ func (m model) View() string {
 	} else {
 		help := tr("j/k 移动 · 空格选中 · J/K 连选 · p 预览 · c 收集 · d 删除 · u 撤回")
 		if m.treeEnabled() {
-			help = tr("h/l 层级 · j/k 移动 · 空格选中 · p 预览 · d 删除 · u 撤回")
+			help = tr("▸ 可进入下级 · h/l 层级 · j/k 移动 · 空格选中 · p 预览 · d 删除 · u 撤回")
 		}
 		if m.textSelecting {
 			help = tr("文字选择：鼠标拖选 · Cmd+C 复制 · m 恢复鼠标操作")

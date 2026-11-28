@@ -1,4 +1,5 @@
 {
+  "▸ 可进入下级 · h/l 层级 · j/k 移动 · 空格选中 · p 预览 · d 删除 · u 撤回": "▸ Enter group · h/l levels · j/k move · Space select · p preview · d trash · u undo",
   "初始列表过滤：%s（清除 / 搜索可查看全部候选项）\n": "Initial list filter: %s (clear the / search to show all candidates)\n",
   "find 表达式缺少条件": "Missing predicate in find expression",
   "无法将 %s 转为列表过滤；请先查询，再在 / 输入 size: 条件": "Cannot convert %s to a list filter; run the query first, then enter a size: condition in /",

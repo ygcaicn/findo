@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestAggregateDisplayInheritsAndOverridesThroughEveryLevel(t *testing.T) {
@@ -57,6 +59,24 @@ rules:
 			}
 			store := indexedTreeFixture(t, opts, result)
 			navigator := loadTreeNavigator(t, store.tree, "")
+			m := newModel(opts)
+			defer m.cancelScan()
+			defer m.preview.Close()
+			m.rows, m.scanning, m.height = store, false, 18
+			checkNavigationMarker := func(navigator *treeNavigator, navigable bool) {
+				t.Helper()
+				m.tree = navigator
+				for _, icons := range []string{"emoji", "text", "none"} {
+					m.opts.icons = icons
+					for _, width := range []int{48, 100} {
+						m.width = width
+						row := strings.Split(ansi.Strip(m.View()), "\n")[fileListTop]
+						if strings.Contains(row, "▸ ") != navigable || ansi.StringWidth(row) > width {
+							t.Fatalf("icons=%s width=%d navigable=%t: %q", icons, width, navigable, row)
+						}
+					}
+				}
+			}
 			titles := []string{"Chrome1", "All temporary files", "Specific temporary files", "Last group"}
 			childMarks := "📦"
 			if badges != "[]" {
@@ -70,6 +90,7 @@ rules:
 				if !ok || file.groupKey == "" || file.presentation.name != title {
 					t.Fatal("display.name replaced aggregate.name", depth, file)
 				}
+				checkNavigationMarker(navigator, true)
 				wantMarks, wantTip := "🧭🧹", "Chrome1 cache"
 				if depth >= 2 {
 					wantMarks, wantTip = childMarks, "Child explanation"
@@ -104,6 +125,7 @@ rules:
 			if !ok || member.groupKey != "" || opts.presentation.marks(member, "emoji") != childMarks || member.presentation.name != "child:a.tmp" || member.presentation.tip != "Child explanation" {
 				t.Fatal("member did not override inherited display", member)
 			}
+			checkNavigationMarker(navigator, false)
 		})
 	}
 }

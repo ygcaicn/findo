@@ -4,7 +4,7 @@ Fast. Lightweight. Native preview. Friendly. Free. findo brings file search, nat
 
 ## Updates in v0.11.0
 
-- Organize cleanup rules as recursive YAML trees with source roots, queries, references, aggregation groups, and inherited display metadata. Selection and file operations use the actual members of each group.
+- Organize cleanup rules as recursive YAML trees with source roots, queries, references, aggregation groups, and inherited display metadata. Selection and file operations use the actual members of each group. Enterable groups always show `▸` before their name, including with `--icons none`.
 - Control inherited namespaces with `extends`: preserve the source namespace, assign a new one, or use `namespace: .` to import into the current namespace. Internal self references, aliases, classifiers, and custom badges follow the mapping; conflicting rules require explicit `override: true`.
 - Declare both `url` and `path` for any inherited package. Bundled snapshots resolve relative to their declaring file, including nested dependencies; installation selects the newest valid local, cached, or online version and preserves pinned versions. Existing string and `source` declarations remain supported.
 - Ship official rules 1.1.2 and macOS caches 0.3.1. `cleanup@official` now combines app caches, logs, installation caches, and development build output. Both YAML snapshots are bundled for offline installation. These new packs require findo 0.11.0; upgrade the program before updating rules.
