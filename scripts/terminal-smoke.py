@@ -11,6 +11,8 @@ for i in range(fixture_count):
 def start():
  pid,fd=pty.fork()
  if pid==0:
+  # Set the slave size before exec; the child can run before the parent ioctl.
+  fcntl.ioctl(0,termios.TIOCSWINSZ,struct.pack('HHHH',32,150,0,0))
   os.environ['HOME']=str(base/'home');(base/'tmp').mkdir(exist_ok=True);os.environ['TMPDIR']=str(base/'tmp');os.environ['TERM']='xterm-256color';os.environ['FINDO_LANG']='en';os.environ['XDG_CONFIG_HOME']=str(base/'config')
   os.execv(binary,[binary,str(root),'--index',str(index),'--lang','en'])
  fcntl.ioctl(fd,termios.TIOCSWINSZ,struct.pack('HHHH',32,150,0,0))
@@ -33,7 +35,7 @@ def until(fd,out,needle,seconds=8):
 pids=[]
 try:
  started=time.monotonic();pid,fd,out=start();pids.append(pid)
- assert until(fd,out,b'file-0000.txt',60),out[-2000:]
+ assert until(fd,out,b'file-0000.txt',60),out[:8000]+out[-2000:]
  assert until(fd,out,f'{fixture_count+1}/{fixture_count+1} files'.encode(),60),out[-2000:]
  read(fd,out,1)
  os.write(fd,b'/.txt\r'); assert until(fd,out,b'Query: .txt'),out[-2000:]
@@ -61,6 +63,8 @@ try:
  print(json.dumps({'files':fixture_count+1,'partial_counts':partial_counts,'cached_first_row_ms':round(reopen_first*1000,2),'fo_bytes':index.stat().st_size,'view_bytes':pathlib.Path(str(index)+'.view').stat().st_size,'status':'passed'},ensure_ascii=False))
  # Only test-created files and isolated HOME/TMPDIR are used.
 finally:
+ if os.environ.get('FINDO_SMOKE_LOG'):
+  pathlib.Path(os.environ['FINDO_SMOKE_LOG']).write_bytes(bytes(locals().get('out',b''))+b'\n--- reopened ---\n'+bytes(locals().get('reopened',b'')))
  for pid in pids:
   try:os.kill(pid,signal.SIGTERM);os.waitpid(pid,0)
   except ProcessLookupError:pass

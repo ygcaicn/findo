@@ -56,4 +56,14 @@ jobs:
           ./bin/findo --list-rules
           ./bin/findo . -q 'match:*.go' --explain
       - name: Exercise the TUI in a PTY
+        env:
+          FINDO_SMOKE_LOG: ${{ runner.temp }}/findo-pty.log
         run: python3 scripts/terminal-smoke.py
+      - name: Save terminal diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terminal-diagnostics-${{ matrix.arch }}
+          path: ${{ runner.temp }}/findo-pty.log
+          if-no-files-found: ignore
+          retention-days: 7
